@@ -39,7 +39,8 @@ function initDb() {
       entity_type TEXT NOT NULL,
       entity_id TEXT NOT NULL,
       action TEXT NOT NULL,
-      compliance_json TEXT
+      compliance_json TEXT,
+      condition_photo TEXT
     );
 
     CREATE TABLE IF NOT EXISTS watchlist (
@@ -67,6 +68,12 @@ function migrateSchema() {
   if (!hasCalibration) {
     db.exec(`ALTER TABLE assets ADD COLUMN calibration_status TEXT DEFAULT 'Valid';`);
     db.exec(`UPDATE assets SET calibration_status = 'Valid' WHERE calibration_status IS NULL;`);
+  }
+
+  const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();
+  const hasConditionPhoto = auditCols.some((col) => col.name === 'condition_photo');
+  if (!hasConditionPhoto) {
+    db.exec(`ALTER TABLE audit_logs ADD COLUMN condition_photo TEXT;`);
   }
 
   // Ensure the expired-calibration demo asset exists on existing databases

@@ -426,9 +426,14 @@ app.post('/api/assets/:id/checkout', (req, res) => {
     return res.status(409).json({ error: `Asset ${asset.id} is currently ${asset.status}.` });
   }
 
-  const { holder, destination, due_hours, compliance } = req.body || {};
+  const { holder, destination, due_hours, compliance, condition_photo } = req.body || {};
   if (!holder || !destination) {
     return res.status(400).json({ error: 'Holder name and destination are required.' });
+  }
+
+  let cleanConditionPhoto = null;
+  if (typeof condition_photo === 'string' && condition_photo.startsWith('data:image/')) {
+    cleanConditionPhoto = condition_photo;
   }
 
   if (asset.requires_compliance === 1) {
@@ -476,9 +481,9 @@ app.post('/api/assets/:id/checkout', (req, res) => {
     `).run(holder.trim(), destination.trim(), dueIso, asset.id);
 
     db.prepare(`
-      INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json)
-      VALUES (?, 'asset', ?, 'CHECK_OUT', ?)
-    `).run(nowIso, asset.id, JSON.stringify(auditPayload));
+      INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json, condition_photo)
+      VALUES (?, 'asset', ?, 'CHECK_OUT', ?, ?)
+    `).run(nowIso, asset.id, JSON.stringify(auditPayload), cleanConditionPhoto);
   });
   tx();
 
@@ -640,11 +645,29 @@ app.get('/api/dashboard', requireLocalhost, requireRole(['admin']), (req, res) =
       id DESC
   `).all();
 
+  const latestCheckoutPhotoStmt = db.prepare(`
+    SELECT condition_photo
+    FROM audit_logs
+    WHERE entity_type = 'asset' AND entity_id = ? AND action = 'CHECK_OUT'
+    ORDER BY id DESC
+    LIMIT 1
+  `);
+
   const rawAssets = db.prepare('SELECT * FROM assets ORDER BY id ASC').all();
-  const assets = rawAssets.map((a) => ({
-    ...a,
-    overdue: isAssetOverdue(a, nowMs)
-  }));
+  const assets = rawAssets.map((a) => {
+    let conditionPhoto = null;
+    if (a.status !== 'Available') {
+      const latestLog = latestCheckoutPhotoStmt.get(a.id);
+      if (latestLog && latestLog.condition_photo) {
+        conditionPhoto = latestLog.condition_photo;
+      }
+    }
+    return {
+      ...a,
+      overdue: isAssetOverdue(a, nowMs),
+      condition_photo: conditionPhoto
+    };
+  });
 
   const auditLogs = db.prepare(`
     SELECT * FROM audit_logs

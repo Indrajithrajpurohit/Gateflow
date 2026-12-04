@@ -62,6 +62,12 @@
         </div>
         <div class="toolbar">
           <span class="live-sync-pill"><span class="live-dot"></span><span>Live Sync</span></span>
+          <span class="mesh-status-pill" title="Zero-Internet Local Mesh Active"><span class="mesh-signal-dot" aria-hidden="true"></span><span>Local Mesh Mode: Online</span></span>
+          <label class="demo-toggle" title="Highlight Checked-In visitors and Checked-Out assets older than 60s">
+            <input id="demo-overstay-toggle" type="checkbox">
+            <span class="demo-toggle-slider" aria-hidden="true"></span>
+            <span>Demo Overstay (60s)</span>
+          </label>
           <span id="sync-status" class="poll-indicator mono">Locked</span>
           <button id="theme-toggle-btn" type="button" class="btn btn-secondary btn-sm">Dark Mode</button>
           <a href="/api/export.csv" class="btn btn-primary btn-sm">Export CSV</a>
@@ -399,6 +405,20 @@
     </div>
   </div>
 
+  <!-- Condition Photo Preview Modal -->
+  <div id="condition-photo-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h2 class="modal-title">Asset Condition Photo</h2>
+        <button id="close-condition-photo-btn" type="button" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div id="condition-photo-meta" class="modal-subtitle mono"></div>
+      <div class="signature-preview-frame">
+        <img id="condition-photo-img" alt="Asset condition photo">
+      </div>
+    </div>
+  </div>
+
   <!-- Fullscreen Emergency Evacuation Roll Call Modal -->
   <div id="evacuation-modal" class="evacuation-modal hidden">
     <div class="evacuation-inner">
@@ -442,6 +462,7 @@
     (function () {
       const PIN_STORAGE_KEY = 'gateflow_pin';
       const THEME_STORAGE_KEY = 'gateflow_theme';
+      const DEMO_OVERSTAY_KEY = 'gateflow_demo_overstay';
 
       const tabTitles = {
         overview: 'Overview',
@@ -470,6 +491,7 @@
 
       const adminBanner = document.getElementById('admin-banner');
       const syncStatus = document.getElementById('sync-status');
+      const demoOverstayToggle = document.getElementById('demo-overstay-toggle');
 
       const kpiVisitors = document.getElementById('kpi-visitors');
       const kpiAssets = document.getElementById('kpi-assets');
@@ -507,6 +529,11 @@
       const signatureImg = document.getElementById('signature-img');
       const closeSignatureBtn = document.getElementById('close-signature-btn');
 
+      const conditionPhotoModal = document.getElementById('condition-photo-modal');
+      const conditionPhotoMeta = document.getElementById('condition-photo-meta');
+      const conditionPhotoImg = document.getElementById('condition-photo-img');
+      const closeConditionPhotoBtn = document.getElementById('close-condition-photo-btn');
+
       const evacuationBtn = document.getElementById('evacuation-btn');
       const evacuationModal = document.getElementById('evacuation-modal');
       const evacuationTbody = document.getElementById('evacuation-tbody');
@@ -520,10 +547,28 @@
       let pollTimer = null;
       let latestDashboardData = null;
       let signatureByLogId = {};
+      let conditionPhotoByLogId = {};
+      let conditionPhotoByAssetId = {};
       let assetById = {};
       let visitorFilterStatus = 'All';
       let visitorSearchQuery = '';
       let lastSeenLogId = null;
+      let demoOverstayEnabled = false;
+
+      try {
+        demoOverstayEnabled = sessionStorage.getItem(DEMO_OVERSTAY_KEY) === 'true';
+      } catch (_) {}
+      demoOverstayToggle.checked = demoOverstayEnabled;
+
+      demoOverstayToggle.addEventListener('change', function () {
+        demoOverstayEnabled = demoOverstayToggle.checked;
+        try {
+          sessionStorage.setItem(DEMO_OVERSTAY_KEY, demoOverstayEnabled ? 'true' : 'false');
+        } catch (_) {}
+        if (latestDashboardData) {
+          renderDashboard(latestDashboardData);
+        }
+      });
 
       // Theme management
       function syncThemeButton() {
@@ -702,27 +747,48 @@
         }
       }
 
+      function isOlderThan60s(iso, nowMs) {
+        if (!iso) return false;
+        const ts = Date.parse(iso);
+        return Number.isFinite(ts) && (nowMs - ts) > 60 * 1000;
+      }
+
       function formatComplianceMeta(log) {
         const jsonStr = log.compliance_json;
-        if (!jsonStr) return '-';
-        try {
-          const obj = JSON.parse(jsonStr);
-          const text = summarizeComplianceText(jsonStr);
-          let html = text ? escapeHtml(text) : '-';
-          if (obj.signature) {
-            signatureByLogId[String(log.id)] = {
-              signature: obj.signature,
-              logId: log.id,
-              entityId: log.entity_id,
-              holder: obj.holder || '-',
-              timestamp: log.timestamp
-            };
-            html += ' <button type="button" class="btn btn-secondary btn-sm" style="margin-left: 8px;" data-signature-log-id="' + escapeHtml(log.id) + '">View Signature</button>';
+        if (!jsonStr && !log.condition_photo) return '-';
+        let html = '-';
+        let holderName = '-';
+        if (jsonStr) {
+          try {
+            const obj = JSON.parse(jsonStr);
+            holderName = obj.holder || '-';
+            const text = summarizeComplianceText(jsonStr);
+            html = text ? escapeHtml(text) : '-';
+            if (obj.signature) {
+              signatureByLogId[String(log.id)] = {
+                signature: obj.signature,
+                logId: log.id,
+                entityId: log.entity_id,
+                holder: holderName,
+                timestamp: log.timestamp
+              };
+              html += ' <button type="button" class="btn btn-secondary btn-sm" style="margin-left: 8px;" data-signature-log-id="' + escapeHtml(log.id) + '">View Signature</button>';
+            }
+          } catch (_) {
+            html = escapeHtml(jsonStr);
           }
-          return html;
-        } catch (_) {
-          return escapeHtml(jsonStr);
         }
+        if (log.condition_photo) {
+          conditionPhotoByLogId[String(log.id)] = {
+            photo: log.condition_photo,
+            logId: log.id,
+            entityId: log.entity_id,
+            holder: holderName,
+            timestamp: log.timestamp
+          };
+          html += ' <button type="button" class="btn btn-secondary btn-sm" style="margin-left: 8px;" data-condition-photo-log-id="' + escapeHtml(log.id) + '">View Photo</button>';
+        }
+        return html;
       }
 
       // Toast Notifications
@@ -909,25 +975,33 @@
           return;
         }
 
+        const nowMs = Date.now();
         visitorsTbody.innerHTML = filtered
           .map(function (v) {
             const canRevoke = v.status === 'Checked In' || v.status === 'Pending';
             const actionHtml = canRevoke
               ? '<button type="button" class="btn btn-danger btn-sm" data-revoke-id="' + escapeHtml(v.id) + '">Revoke</button>'
               : '-';
+
+            const isDemoOverstay = demoOverstayEnabled && v.status === 'Checked In' && isOlderThan60s(v.check_in_time, nowMs);
+            const rowClass = isDemoOverstay ? ' class="row-overstay-pulse"' : '';
+            const statusHtml = isDemoOverstay
+              ? visitorBadge(v.status) + ' <span class="badge badge-danger">OVERDUE</span>'
+              : visitorBadge(v.status);
+
             const avatarHtml = v.photo_data
               ? '<img class="avatar-thumb" src="' + escapeHtml(v.photo_data) + '" alt="' + escapeHtml(v.name) + '">'
               : '<span class="avatar-fallback">' + escapeHtml(getInitials(v.name)) + '</span>';
 
             return (
-              '<tr>' +
+              '<tr' + rowClass + '>' +
               '<td>' + avatarHtml + '</td>' +
               '<td class="mono">' + escapeHtml(v.id) + '</td>' +
               '<td><strong>' + escapeHtml(v.name) + '</strong></td>' +
               '<td class="mono">' + escapeHtml(v.phone) + '</td>' +
               '<td>' + escapeHtml(v.host) + '</td>' +
               '<td>' + escapeHtml(v.purpose) + '</td>' +
-              '<td>' + visitorBadge(v.status) + '</td>' +
+              '<td>' + statusHtml + '</td>' +
               '<td class="mono">' + formatTime(v.check_in_time) + '</td>' +
               '<td class="mono">' + formatTime(v.check_out_time) + '</td>' +
               '<td>' + actionHtml + '</td>' +
@@ -965,8 +1039,27 @@
       function renderDashboard(data) {
         latestDashboardData = data;
         signatureByLogId = {};
+        conditionPhotoByLogId = {};
+        conditionPhotoByAssetId = {};
         assetById = {};
-        (data.assets || []).forEach(function (a) { assetById[a.id] = a; });
+        const checkoutTimeByAssetId = {};
+        (data.auditLogs || []).forEach(function (log) {
+          if (log.entity_type === 'asset' && log.action === 'CHECK_OUT' && !checkoutTimeByAssetId[log.entity_id]) {
+            checkoutTimeByAssetId[log.entity_id] = log.timestamp;
+          }
+        });
+        (data.assets || []).forEach(function (a) {
+          assetById[a.id] = a;
+          if (a.condition_photo) {
+            conditionPhotoByAssetId[a.id] = {
+              photo: a.condition_photo,
+              entityId: a.id,
+              assetName: a.name,
+              holder: a.current_holder || '-',
+              timestamp: checkoutTimeByAssetId[a.id] || a.due_time
+            };
+          }
+        });
 
         processNewLogToasts(data.auditLogs);
 
@@ -990,12 +1083,23 @@
         if (data.assets.length === 0) {
           assetsTbody.innerHTML = '<tr><td colspan="10" class="empty-cell">No asset records.</td></tr>';
         } else {
+          const nowMs = Date.now();
           assetsTbody.innerHTML = data.assets
             .map(function (a) {
-              const rowClass = a.overdue ? ' class="row-overdue"' : '';
+              const checkoutTs = checkoutTimeByAssetId[a.id] || a.due_time;
+              const isDemoOverstay = demoOverstayEnabled && a.status === 'Checked Out' && (a.overdue || isOlderThan60s(checkoutTs, nowMs));
+              const rowClass = isDemoOverstay
+                ? ' class="row-overstay-pulse"'
+                : (a.overdue ? ' class="row-overdue"' : '');
+              const statusHtml = isDemoOverstay
+                ? '<span class="badge badge-danger">' + escapeHtml(a.status) + '</span> <span class="badge badge-danger">OVERDUE</span>'
+                : assetBadge(a);
               const compLabel = a.requires_compliance === 1
                 ? '<span class="badge badge-primary">Required</span>'
                 : '<span class="badge">Standard</span>';
+              const photoBtnHtml = a.condition_photo
+                ? '<button type="button" class="btn btn-secondary btn-sm" data-condition-photo-asset-id="' + escapeHtml(a.id) + '">View Photo</button>'
+                : '';
               return (
                 '<tr' + rowClass + '>' +
                 '<td class="mono">' + escapeHtml(a.id) + '</td>' +
@@ -1003,11 +1107,11 @@
                 '<td>' + escapeHtml(a.category) + '</td>' +
                 '<td>' + calibrationBadge(a.calibration_status) + '</td>' +
                 '<td>' + compLabel + '</td>' +
-                '<td>' + assetBadge(a) + '</td>' +
+                '<td>' + statusHtml + '</td>' +
                 '<td>' + escapeHtml(a.current_holder || '-') + '</td>' +
                 '<td>' + escapeHtml(a.destination || '-') + '</td>' +
                 '<td class="mono">' + formatTime(a.due_time) + '</td>' +
-                '<td><button type="button" class="btn btn-secondary btn-sm" data-asset-qr-id="' + escapeHtml(a.id) + '">Show QR</button></td>' +
+                '<td><div class="table-actions"><button type="button" class="btn btn-secondary btn-sm" data-asset-qr-id="' + escapeHtml(a.id) + '">Show QR</button>' + photoBtnHtml + '</div></td>' +
                 '</tr>'
               );
             })
@@ -1186,8 +1290,19 @@
         }
       });
 
-      // Show Asset QR Label Modal
+      // Show Asset QR Label Modal & Condition Photo Modal
       assetsTbody.addEventListener('click', function (e) {
+        const photoBtn = e.target.closest('[data-condition-photo-asset-id]');
+        if (photoBtn) {
+          const assetId = photoBtn.getAttribute('data-condition-photo-asset-id');
+          const record = conditionPhotoByAssetId[assetId];
+          if (!record) return;
+          conditionPhotoMeta.textContent = 'Asset: ' + record.entityId + ' (' + record.assetName + ') | Holder: ' + record.holder + ' | ' + formatTime(record.timestamp);
+          conditionPhotoImg.src = record.photo;
+          conditionPhotoModal.classList.remove('hidden');
+          return;
+        }
+
         const btn = e.target.closest('[data-asset-qr-id]');
         if (!btn) return;
         const assetId = btn.getAttribute('data-asset-qr-id');
@@ -1274,8 +1389,20 @@
         }
       });
 
-      // View Compliance Signature Modal
+      // View Compliance Signature & Condition Photo Modals
       logsTbody.addEventListener('click', function (e) {
+        const photoBtn = e.target.closest('[data-condition-photo-log-id]');
+        if (photoBtn) {
+          const logId = photoBtn.getAttribute('data-condition-photo-log-id');
+          const record = conditionPhotoByLogId[logId];
+          if (!record) return;
+
+          conditionPhotoMeta.textContent = 'Log #' + record.logId + ' | Asset: ' + record.entityId + ' | Holder: ' + record.holder + ' | ' + formatTime(record.timestamp);
+          conditionPhotoImg.src = record.photo;
+          conditionPhotoModal.classList.remove('hidden');
+          return;
+        }
+
         const btn = e.target.closest('[data-signature-log-id]');
         if (!btn) return;
         const logId = btn.getAttribute('data-signature-log-id');
@@ -1296,6 +1423,18 @@
         if (e.target === signatureModal) {
           signatureModal.classList.add('hidden');
           signatureImg.removeAttribute('src');
+        }
+      });
+
+      closeConditionPhotoBtn.addEventListener('click', function () {
+        conditionPhotoModal.classList.add('hidden');
+        conditionPhotoImg.removeAttribute('src');
+      });
+
+      conditionPhotoModal.addEventListener('click', function (e) {
+        if (e.target === conditionPhotoModal) {
+          conditionPhotoModal.classList.add('hidden');
+          conditionPhotoImg.removeAttribute('src');
         }
       });
 

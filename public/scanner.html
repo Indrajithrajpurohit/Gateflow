@@ -158,6 +158,20 @@
             <span>Supervisor Authorized (Lab lead approval confirmed)</span>
           </label>
 
+          <div class="condition-photo-wrap" style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);">
+            <div class="photo-capture-box">
+              <div class="photo-capture-row">
+                <img id="condition-photo-preview" class="condition-photo-thumb hidden" alt="Condition photo preview">
+                <div style="flex: 1; min-width: 150px;">
+                  <input id="condition-photo-input" type="file" accept="image/*" capture="environment" class="hidden">
+                  <label for="condition-photo-input" class="btn btn-secondary btn-sm" style="cursor: pointer;">Snap Condition Photo (Optional)</label>
+                  <button id="clear-condition-photo-btn" type="button" class="btn btn-secondary btn-sm hidden" style="margin-left: 6px;">Remove</button>
+                  <div id="condition-photo-status" class="signature-hint">Optional photo proof of equipment condition at checkout.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="signature-wrap">
             <div class="signature-header">
               <span class="form-label" style="margin-bottom: 0;">Custodian Signature</span>
@@ -256,6 +270,10 @@
       const sigCanvas = document.getElementById('signature-pad');
       const sigCtx = sigCanvas.getContext('2d');
       const clearSigBtn = document.getElementById('clear-signature-btn');
+      const conditionPhotoInput = document.getElementById('condition-photo-input');
+      const conditionPhotoPreview = document.getElementById('condition-photo-preview');
+      const clearConditionPhotoBtn = document.getElementById('clear-condition-photo-btn');
+      const conditionPhotoStatus = document.getElementById('condition-photo-status');
       const visitorPanel = document.getElementById('visitor-panel');
       const visitorPhotoEl = document.getElementById('visitor-photo');
       const confirmationModal = document.getElementById('confirmation-modal');
@@ -271,6 +289,7 @@
       let lastScannedCode = '';
       let lastScanAt = 0;
       let activeAsset = null;
+      let capturedConditionPhoto = null;
       let isDrawing = false;
       let hasSignature = false;
       let audioCtx = null;
@@ -409,6 +428,47 @@
         });
       }
 
+      function resetConditionPhoto() {
+        capturedConditionPhoto = null;
+        conditionPhotoInput.value = '';
+        conditionPhotoPreview.removeAttribute('src');
+        conditionPhotoPreview.classList.add('hidden');
+        clearConditionPhotoBtn.classList.add('hidden');
+        conditionPhotoStatus.textContent = 'Optional photo proof of equipment condition at checkout.';
+      }
+
+      conditionPhotoInput.addEventListener('change', function () {
+        const file = conditionPhotoInput.files && conditionPhotoInput.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          const img = new Image();
+          img.onload = function () {
+            const maxW = 320;
+            const scale = img.width > maxW ? (maxW / img.width) : 1;
+            const targetW = Math.max(1, Math.round(img.width * scale));
+            const targetH = Math.max(1, Math.round(img.height * scale));
+
+            const canvas = document.createElement('canvas');
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+
+            capturedConditionPhoto = canvas.toDataURL('image/jpeg', 0.65);
+            conditionPhotoPreview.src = capturedConditionPhoto;
+            conditionPhotoPreview.classList.remove('hidden');
+            clearConditionPhotoBtn.classList.remove('hidden');
+            conditionPhotoStatus.textContent = 'Condition photo attached (' + targetW + 'x' + targetH + ').';
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+
+      clearConditionPhotoBtn.addEventListener('click', resetConditionPhoto);
+
       function resetToScannerHome() {
         if (confirmTimer) {
           clearInterval(confirmTimer);
@@ -422,6 +482,7 @@
         returnBox.classList.add('hidden');
         calibrationLockoutAlert.classList.add('hidden');
         complianceChecks.forEach(function (cb) { cb.checked = false; });
+        resetConditionPhoto();
         clearSignaturePad();
         activeAsset = null;
         manualInput.value = '';
@@ -628,6 +689,7 @@
         if (asset.status === 'Available') {
           checkoutForm.reset();
           complianceChecks.forEach(function (cb) { cb.checked = false; });
+          resetConditionPhoto();
           clearSignaturePad();
 
           if (isCalibrationExpired) {
@@ -750,7 +812,8 @@
           holder: document.getElementById('holder-input').value.trim(),
           destination: document.getElementById('destination-input').value.trim(),
           due_hours: Number(document.getElementById('due-hours-input').value || 8),
-          compliance: compliancePayload
+          compliance: compliancePayload,
+          condition_photo: capturedConditionPhoto
         };
 
         try {
