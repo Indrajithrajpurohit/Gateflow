@@ -13,7 +13,7 @@ const ADMIN_PIN = '9999';
 
 initDb();
 
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '5mb' }));
 
 function requireLocalhost(req, res, next) {
   const host = String(req.hostname || '').toLowerCase();
@@ -176,21 +176,81 @@ function isAssetOverdue(asset, nowMs = Date.now()) {
   return Number.isFinite(dueMs) && dueMs < nowMs;
 }
 
-// Create new visitor pass (Pending)
+function normalizePhone(phone) {
+  return String(phone || '').replace(/[\s\-().+]/g, '').toLowerCase();
+}
+
+function findWatchlistMatch(phone) {
+  const trimmed = String(phone || '').trim();
+  const norm = normalizePhone(trimmed);
+  if (!norm) return null;
+
+  const entries = db.prepare('SELECT * FROM watchlist ORDER BY id DESC').all();
+  return entries.find((entry) => {
+    const entryNorm = normalizePhone(entry.phone);
+    return entry.phone.trim().toLowerCase() === trimmed.toLowerCase() || (entryNorm && entryNorm === norm);
+  }) || null;
+}
+
+// Create new visitor pass (Pending, or Watchlist Blocked if matched)
 app.post('/api/visitors', (req, res) => {
-  const { name, phone, host, purpose } = req.body || {};
+  const { name, phone, host, purpose, photo_data } = req.body || {};
 
   if (!name || !phone || !host || !purpose) {
     return res.status(400).json({ error: 'All fields (name, phone, host, purpose) are required.' });
   }
 
-  const id = generateVisitorId();
-  const stmt = db.prepare(`
-    INSERT INTO visitors (id, name, phone, host, purpose, status, check_in_time, check_out_time)
-    VALUES (?, ?, ?, ?, ?, 'Pending', NULL, NULL)
-  `);
+  let cleanPhoto = null;
+  if (typeof photo_data === 'string' && photo_data.startsWith('data:image/')) {
+    cleanPhoto = photo_data;
+  }
 
-  stmt.run(id, name.trim(), phone.trim(), host.trim(), purpose.trim());
+  const id = generateVisitorId();
+  const cleanName = name.trim();
+  const cleanPhone = phone.trim();
+  const cleanHost = host.trim();
+  const cleanPurpose = purpose.trim();
+  const watchlistMatch = findWatchlistMatch(cleanPhone);
+
+  if (watchlistMatch) {
+    const now = new Date().toISOString();
+    const tx = db.transaction(() => {
+      db.prepare(`
+        INSERT INTO visitors (id, name, phone, host, purpose, status, check_in_time, check_out_time, photo_data)
+        VALUES (?, ?, ?, ?, ?, 'Watchlist Blocked', NULL, NULL, ?)
+      `).run(id, cleanName, cleanPhone, cleanHost, cleanPurpose, cleanPhoto);
+
+      db.prepare(`
+        INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json)
+        VALUES (?, 'visitor', ?, 'WATCHLIST_ALERT', ?)
+      `).run(
+        now,
+        id,
+        JSON.stringify({
+          name: cleanName,
+          phone: cleanPhone,
+          host: cleanHost,
+          watchlist_id: watchlistMatch.id,
+          watchlist_name: watchlistMatch.name,
+          reason: watchlistMatch.reason
+        })
+      );
+    });
+    tx();
+
+    const visitor = db.prepare('SELECT * FROM visitors WHERE id = ?').get(id);
+    return res.status(201).json({
+      ...visitor,
+      watchlist_match: true,
+      security_notice: 'Security Notice: Registration flagged on facility watchlist. Security verification required at reception.'
+    });
+  }
+
+  db.prepare(`
+    INSERT INTO visitors (id, name, phone, host, purpose, status, check_in_time, check_out_time, photo_data)
+    VALUES (?, ?, ?, ?, ?, 'Pending', NULL, NULL, ?)
+  `).run(id, cleanName, cleanPhone, cleanHost, cleanPurpose, cleanPhoto);
+
   const visitor = db.prepare('SELECT * FROM visitors WHERE id = ?').get(id);
   return res.status(201).json(visitor);
 });
@@ -251,6 +311,16 @@ app.post('/api/scan', requireRole(['guard', 'admin']), (req, res) => {
     const visitor = db.prepare('SELECT * FROM visitors WHERE UPPER(id) = ?').get(target.id);
     if (!visitor) {
       return res.status(404).json({ error: `Visitor ${target.id} not found.` });
+    }
+
+    if (visitor.status === 'Watchlist Blocked') {
+      return res.status(403).json({
+        type: 'visitor',
+        action: 'WATCHLIST_BLOCKED',
+        error: 'SECURITY ALERT — WATCHLIST MATCH',
+        message: 'SECURITY ALERT — WATCHLIST MATCH',
+        visitor
+      });
     }
 
     if (visitor.status === 'Revoked') {
@@ -469,6 +539,96 @@ app.post('/api/assets/:id/return', (req, res) => {
   });
 });
 
+// Create new lab asset (Admin + localhost only)
+app.post('/api/assets', requireLocalhost, requireRole(['admin']), (req, res) => {
+  const { id, name, category, calibration_status, requires_compliance } = req.body || {};
+  const assetId = String(id || '').trim().toUpperCase();
+  const assetName = String(name || '').trim();
+  const assetCategory = String(category || '').trim();
+  const calStatus = calibration_status === 'Expired' ? 'Expired' : 'Valid';
+  const reqCompliance = requires_compliance ? 1 : 0;
+
+  if (!assetId || !assetName || !assetCategory) {
+    return res.status(400).json({ error: 'Asset ID, name, and category are required.' });
+  }
+
+  const existing = db.prepare('SELECT id FROM assets WHERE UPPER(id) = ?').get(assetId);
+  if (existing) {
+    return res.status(409).json({ error: `Asset ${assetId} already exists.` });
+  }
+
+  const now = new Date().toISOString();
+  const tx = db.transaction(() => {
+    db.prepare(`
+      INSERT INTO assets (id, name, category, requires_compliance, calibration_status, status, current_holder, destination, due_time)
+      VALUES (?, ?, ?, ?, ?, 'Available', NULL, NULL, NULL)
+    `).run(assetId, assetName, assetCategory, reqCompliance, calStatus);
+
+    db.prepare(`
+      INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json)
+      VALUES (?, 'asset', ?, 'ASSET_CREATED', ?)
+    `).run(
+      now,
+      assetId,
+      JSON.stringify({
+        name: assetName,
+        category: assetCategory,
+        calibration_status: calStatus,
+        requires_compliance: reqCompliance === 1
+      })
+    );
+  });
+  tx();
+
+  const created = db.prepare('SELECT * FROM assets WHERE id = ?').get(assetId);
+  return res.status(201).json({
+    message: `Asset ${created.name} (${created.id}) added.`,
+    asset: {
+      ...created,
+      overdue: false
+    }
+  });
+});
+
+// Watchlist management (Admin + localhost only)
+app.get('/api/watchlist', requireLocalhost, requireRole(['admin']), (req, res) => {
+  const entries = db.prepare('SELECT * FROM watchlist ORDER BY id DESC').all();
+  return res.json(entries);
+});
+
+app.post('/api/watchlist', requireLocalhost, requireRole(['admin']), (req, res) => {
+  const { name, phone, reason } = req.body || {};
+  const cleanName = String(name || '').trim();
+  const cleanPhone = String(phone || '').trim();
+  const cleanReason = String(reason || 'Security Watchlist').trim();
+
+  if (!cleanName || !cleanPhone) {
+    return res.status(400).json({ error: 'Name and phone number are required.' });
+  }
+
+  const now = new Date().toISOString();
+  const result = db.prepare(`
+    INSERT INTO watchlist (name, phone, reason, created_at)
+    VALUES (?, ?, ?, ?)
+  `).run(cleanName, cleanPhone, cleanReason, now);
+
+  const created = db.prepare('SELECT * FROM watchlist WHERE id = ?').get(result.lastInsertRowid);
+  return res.status(201).json(created);
+});
+
+app.delete('/api/watchlist/:id', requireLocalhost, requireRole(['admin']), (req, res) => {
+  const entryId = Number(req.params.id);
+  if (!Number.isInteger(entryId) || entryId <= 0) {
+    return res.status(400).json({ error: 'Invalid watchlist entry ID.' });
+  }
+
+  const info = db.prepare('DELETE FROM watchlist WHERE id = ?').run(entryId);
+  if (info.changes === 0) {
+    return res.status(404).json({ error: 'Watchlist entry not found.' });
+  }
+  return res.json({ ok: true, id: entryId });
+});
+
 // Live dashboard state (Admin + localhost only)
 app.get('/api/dashboard', requireLocalhost, requireRole(['admin']), (req, res) => {
   const nowMs = Date.now();
@@ -492,19 +652,25 @@ app.get('/api/dashboard', requireLocalhost, requireRole(['admin']), (req, res) =
     LIMIT 50
   `).all();
 
+  const watchlist = db.prepare('SELECT * FROM watchlist ORDER BY id DESC').all();
+
   const activeVisitors = visitors.filter((v) => v.status === 'Checked In').length;
   const checkedOutAssets = assets.filter((a) => a.status !== 'Available').length;
   const overdueItems = assets.filter((a) => a.overdue).length;
+  const watchlistAlerts = visitors.filter((v) => v.status === 'Watchlist Blocked').length;
 
   return res.json({
     kpis: {
       activeVisitors,
       checkedOutAssets,
-      overdueItems
+      overdueItems,
+      watchlistCount: watchlist.length,
+      watchlistAlerts
     },
     visitors,
     assets,
     auditLogs,
+    watchlist,
     serverTime: new Date(nowMs).toISOString()
   });
 });

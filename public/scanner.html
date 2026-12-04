@@ -58,6 +58,39 @@
       </form>
     </section>
 
+    <!-- Visitor Verification Result Card -->
+    <section id="visitor-panel" class="card hidden">
+      <div class="card-header">
+        <div>
+          <div class="detail-item-label">Scanned Visitor</div>
+          <h2 class="card-title" id="visitor-name"></h2>
+        </div>
+        <span id="visitor-status-badge" class="badge"></span>
+      </div>
+
+      <div class="scanner-visitor-card" style="margin-bottom: 14px;">
+        <img id="visitor-photo" class="scanner-visitor-avatar hidden" alt="Visitor photo ID">
+        <div class="detail-grid" style="flex: 1;">
+          <div>
+            <div class="detail-item-label">Pass ID</div>
+            <div class="detail-item-value mono" id="visitor-id"></div>
+          </div>
+          <div>
+            <div class="detail-item-label">Phone</div>
+            <div class="detail-item-value mono" id="visitor-phone"></div>
+          </div>
+          <div>
+            <div class="detail-item-label">Host</div>
+            <div class="detail-item-value" id="visitor-host"></div>
+          </div>
+          <div>
+            <div class="detail-item-label">Purpose</div>
+            <div class="detail-item-value" id="visitor-purpose"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Dynamic Action Panel for Asset Checkout / Return -->
     <section id="asset-panel" class="card hidden">
       <div class="card-header">
@@ -210,6 +243,8 @@
       const sigCanvas = document.getElementById('signature-pad');
       const sigCtx = sigCanvas.getContext('2d');
       const clearSigBtn = document.getElementById('clear-signature-btn');
+      const visitorPanel = document.getElementById('visitor-panel');
+      const visitorPhotoEl = document.getElementById('visitor-photo');
 
       let html5Qr = null;
       let cameraActive = false;
@@ -423,7 +458,42 @@
         cb.addEventListener('change', updateCheckoutButtonState);
       });
 
+      function renderVisitorPanel(visitor) {
+        if (!visitor) {
+          visitorPanel.classList.add('hidden');
+          return;
+        }
+        document.getElementById('visitor-name').textContent = visitor.name;
+        document.getElementById('visitor-id').textContent = visitor.id;
+        document.getElementById('visitor-phone').textContent = visitor.phone;
+        document.getElementById('visitor-host').textContent = visitor.host;
+        document.getElementById('visitor-purpose').textContent = visitor.purpose;
+
+        const badge = document.getElementById('visitor-status-badge');
+        badge.textContent = visitor.status;
+        if (visitor.status === 'Checked In') {
+          badge.className = 'badge badge-active';
+        } else if (visitor.status === 'Pending') {
+          badge.className = 'badge badge-pending';
+        } else if (visitor.status === 'Revoked' || visitor.status === 'Watchlist Blocked') {
+          badge.className = 'badge badge-danger';
+        } else {
+          badge.className = 'badge';
+        }
+
+        if (visitor.photo_data) {
+          visitorPhotoEl.src = visitor.photo_data;
+          visitorPhotoEl.classList.remove('hidden');
+        } else {
+          visitorPhotoEl.removeAttribute('src');
+          visitorPhotoEl.classList.add('hidden');
+        }
+
+        visitorPanel.classList.remove('hidden');
+      }
+
       function renderAssetPanel(asset) {
+        visitorPanel.classList.add('hidden');
         activeAsset = asset;
         const calStatus = asset.calibration_status || 'Valid';
         const isCalibrationExpired = calStatus === 'Expired';
@@ -508,9 +578,14 @@
           if (!res.ok) {
             assetPanel.classList.add('hidden');
             playErrorBuzzer();
-            if (data && data.action === 'REVOKED') {
+            if (data && data.action === 'WATCHLIST_BLOCKED') {
+              renderVisitorPanel(data.visitor);
+              showBanner('danger', 'SECURITY ALERT — WATCHLIST MATCH (' + data.visitor.name + ' / ' + data.visitor.id + ')');
+            } else if (data && data.action === 'REVOKED') {
+              renderVisitorPanel(data.visitor);
               showBanner('danger', 'ACCESS DENIED — PASS REVOKED (' + data.visitor.name + ' / ' + data.visitor.id + ')');
             } else {
+              visitorPanel.classList.add('hidden');
               showBanner('danger', data.error || 'Scan lookup failed.');
             }
             return;
@@ -518,6 +593,7 @@
 
           if (data.type === 'visitor') {
             assetPanel.classList.add('hidden');
+            renderVisitorPanel(data.visitor);
             if (data.action === 'CHECK_IN' || data.action === 'CHECK_OUT') {
               playSuccessBeep();
               showBanner('success', data.message);

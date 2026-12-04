@@ -17,7 +17,8 @@ function initDb() {
       purpose TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'Pending',
       check_in_time TEXT,
-      check_out_time TEXT
+      check_out_time TEXT,
+      photo_data TEXT
     );
 
     CREATE TABLE IF NOT EXISTS assets (
@@ -40,6 +41,14 @@ function initDb() {
       action TEXT NOT NULL,
       compliance_json TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS watchlist (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
   `);
 
   migrateSchema();
@@ -47,6 +56,12 @@ function initDb() {
 }
 
 function migrateSchema() {
+  const visitorCols = db.prepare('PRAGMA table_info(visitors)').all();
+  const hasPhotoData = visitorCols.some((col) => col.name === 'photo_data');
+  if (!hasPhotoData) {
+    db.exec(`ALTER TABLE visitors ADD COLUMN photo_data TEXT;`);
+  }
+
   const assetCols = db.prepare('PRAGMA table_info(assets)').all();
   const hasCalibration = assetCols.some((col) => col.name === 'calibration_status');
   if (!hasCalibration) {

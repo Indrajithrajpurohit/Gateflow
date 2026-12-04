@@ -3,134 +3,301 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GateFlow - Admin Dashboard</title>
+  <title>GateFlow - Admin Command Center</title>
   <link rel="stylesheet" href="/styles.css">
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('gateflow_theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (_) {}
+    })();
+  </script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a href="/kiosk" class="brand">
-        <span class="brand-mark"></span>
-        <span>GateFlow</span>
-      </a>
-      <nav class="nav-links">
-        <a href="/kiosk" class="nav-link">Kiosk</a>
-        <a href="/visit" class="nav-link">Visitor</a>
-        <a href="/scanner" class="nav-link">Scanner</a>
-        <a href="/admin" class="nav-link active">Admin</a>
+  <div class="admin-shell">
+    <!-- Fixed Left Sidebar -->
+    <aside class="admin-sidebar">
+      <div class="admin-sidebar-header">
+        <a href="/kiosk" class="brand">
+          <span class="brand-mark"></span>
+          <span>GateFlow</span>
+        </a>
+        <span class="admin-sidebar-tag">Admin</span>
+      </div>
+
+      <nav class="admin-nav" aria-label="Admin sections">
+        <button type="button" class="admin-nav-btn active" data-tab="overview">
+          <span>Overview</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="visitors">
+          <span>Visitors</span>
+          <span id="nav-visitors-count" class="admin-nav-count mono">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="assets">
+          <span>Assets &amp; Lab</span>
+          <span id="nav-assets-count" class="admin-nav-count mono">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="watchlist">
+          <span>Watchlist</span>
+          <span id="nav-watchlist-count" class="admin-nav-count mono">0</span>
+        </button>
+        <button type="button" class="admin-nav-btn" data-tab="logs">
+          <span>Audit Logs</span>
+          <span id="nav-logs-count" class="admin-nav-count mono">0</span>
+        </button>
       </nav>
+
+      <div class="admin-sidebar-footer">
+        Host-Locked Console &middot; Localhost Only
+      </div>
+    </aside>
+
+    <!-- Main Command Center Area -->
+    <div class="admin-main">
+      <header class="admin-topbar">
+        <div>
+          <h1 id="topbar-title" class="admin-topbar-title">Overview</h1>
+        </div>
+        <div class="toolbar">
+          <span class="live-sync-pill"><span class="live-dot"></span><span>Live Sync</span></span>
+          <span id="sync-status" class="poll-indicator mono">Locked</span>
+          <button id="theme-toggle-btn" type="button" class="btn btn-secondary btn-sm">Dark Mode</button>
+          <a href="/api/export.csv" class="btn btn-primary btn-sm">Export CSV</a>
+          <button id="evacuation-btn" type="button" class="btn btn-danger btn-sm">Emergency Roll Call</button>
+        </div>
+      </header>
+
+      <main class="admin-content">
+        <div id="admin-banner" class="banner hidden"></div>
+
+        <!-- TAB: OVERVIEW -->
+        <section id="tab-overview" class="tab-panel">
+          <div class="kpi-grid-4">
+            <div class="kpi-card">
+              <div class="kpi-label">Active Visitors</div>
+              <div id="kpi-visitors" class="kpi-value kpi-value-active">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Checked-Out Assets</div>
+              <div id="kpi-assets" class="kpi-value kpi-value-primary">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Overdue Items</div>
+              <div id="kpi-overdue" class="kpi-value kpi-value-danger">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Watchlist Entries</div>
+              <div id="kpi-watchlist" class="kpi-value">0</div>
+            </div>
+          </div>
+
+          <div class="charts-grid">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Visitor Status Breakdown</h2>
+                <span id="chart-visitors-total" class="badge mono">0</span>
+              </div>
+              <div class="donut-layout">
+                <svg id="visitor-donut-svg" class="donut-svg" viewBox="0 0 120 120" aria-label="Visitor status chart">
+                  <circle cx="60" cy="60" r="44" fill="none" stroke="var(--border)" stroke-width="14"></circle>
+                  <g id="visitor-donut-segments" transform="rotate(-90 60 60)"></g>
+                  <text id="visitor-donut-center" x="60" y="64" text-anchor="middle" fill="var(--text)" font-size="18" font-weight="700">0</text>
+                </svg>
+                <div id="visitor-chart-legend" class="chart-legend"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Asset Availability &amp; Calibration</h2>
+                <span id="chart-assets-total" class="badge mono">0</span>
+              </div>
+              <div id="asset-bars-container" class="bar-chart-list"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Recent Activity</h2>
+              <span class="poll-indicator">Latest facility events</span>
+            </div>
+            <div id="overview-activity-feed" class="activity-feed">
+              <div class="empty-cell">Waiting for telemetry...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: VISITORS -->
+        <section id="tab-visitors" class="tab-panel hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Visitors Directory</h2>
+              <span id="visitors-count" class="badge mono">0</span>
+            </div>
+
+            <div class="filter-bar">
+              <div class="search-input-wrap">
+                <input
+                  id="visitor-search"
+                  class="form-input"
+                  type="search"
+                  placeholder="Search name, ID, phone, or host..."
+                  autocomplete="off"
+                >
+              </div>
+              <div id="visitor-filter-pills" class="filter-pills">
+                <button type="button" class="filter-pill active" data-status="All">All</button>
+                <button type="button" class="filter-pill" data-status="Checked In">Checked In</button>
+                <button type="button" class="filter-pill" data-status="Pending">Pending</button>
+                <button type="button" class="filter-pill" data-status="Revoked">Revoked</button>
+                <button type="button" class="filter-pill" data-status="Watchlist Blocked">Watchlist Blocked</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Photo</th>
+                    <th>ID</th>
+                    <th>Name</th>
+                    <th>Phone</th>
+                    <th>Host</th>
+                    <th>Purpose</th>
+                    <th>Status</th>
+                    <th>Check In</th>
+                    <th>Check Out</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="visitors-tbody">
+                  <tr><td colspan="10" class="empty-cell">Loading visitors...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: ASSETS & LAB -->
+        <section id="tab-assets" class="tab-panel hidden">
+          <div class="card">
+            <div class="card-header">
+              <div style="display: flex; align-items: center; gap: 10px;">
+                <h2 class="card-title">Assets &amp; Lab Compliance</h2>
+                <span id="assets-count" class="badge mono">0</span>
+              </div>
+              <button id="open-add-asset-btn" type="button" class="btn btn-primary btn-sm">+ Add Asset</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Asset Name</th>
+                    <th>Category</th>
+                    <th>Calibration</th>
+                    <th>Compliance</th>
+                    <th>Status</th>
+                    <th>Current Holder</th>
+                    <th>Destination</th>
+                    <th>Due Time</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="assets-tbody">
+                  <tr><td colspan="10" class="empty-cell">Loading assets...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: WATCHLIST -->
+        <section id="tab-watchlist" class="tab-panel hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Add Security Watchlist Entry</h2>
+            </div>
+            <form id="watchlist-form">
+              <div class="inline-form-grid">
+                <div>
+                  <label class="form-label" for="wl-name">Full Name</label>
+                  <input id="wl-name" class="form-input" type="text" required placeholder="John Doe">
+                </div>
+                <div>
+                  <label class="form-label" for="wl-phone">Phone Number</label>
+                  <input id="wl-phone" class="form-input mono" type="tel" required placeholder="+1-555-0199">
+                </div>
+                <div>
+                  <label class="form-label" for="wl-reason">Reason / Advisory</label>
+                  <input id="wl-reason" class="form-input" type="text" required placeholder="Badge revoked / Restricted access">
+                </div>
+                <div>
+                  <button id="wl-submit-btn" type="submit" class="btn btn-danger">Add to Watchlist</button>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Active Watchlist</h2>
+              <span id="watchlist-count" class="badge mono">0</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Entry ID</th>
+                    <th>Name</th>
+                    <th>Phone</th>
+                    <th>Reason</th>
+                    <th>Added</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="watchlist-tbody">
+                  <tr><td colspan="6" class="empty-cell">Loading watchlist...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: AUDIT LOGS -->
+        <section id="tab-logs" class="tab-panel hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Recent Audit Logs</h2>
+              <span id="logs-count" class="badge mono">0</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Log ID</th>
+                    <th>Timestamp</th>
+                    <th>Entity</th>
+                    <th>Entity ID</th>
+                    <th>Action</th>
+                    <th>Compliance / Metadata</th>
+                  </tr>
+                </thead>
+                <tbody id="logs-tbody">
+                  <tr><td colspan="6" class="empty-cell">Loading audit logs...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
     </div>
-  </header>
+  </div>
 
-  <main class="container">
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Operations Dashboard</h1>
-        <p class="page-subtitle">Live visitor occupancy, lab asset custody, and compliance audit trail.</p>
-      </div>
-      <div class="toolbar">
-        <span class="live-sync-pill"><span class="live-dot"></span><span>Live Sync</span></span>
-        <span id="sync-status" class="poll-indicator mono">Locked</span>
-        <button id="evacuation-btn" type="button" class="btn btn-danger btn-sm">Emergency Roll Call</button>
-        <a href="/api/export.csv" class="btn btn-primary btn-sm">Export CSV</a>
-      </div>
-    </div>
-
-    <div id="admin-banner" class="banner hidden"></div>
-
-    <section class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-label">Active Visitors</div>
-        <div id="kpi-visitors" class="kpi-value kpi-value-active">0</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Checked-Out Assets</div>
-        <div id="kpi-assets" class="kpi-value">0</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Overdue Items</div>
-        <div id="kpi-overdue" class="kpi-value kpi-value-danger">0</div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-header">
-        <h2 class="card-title">Visitors</h2>
-        <span id="visitors-count" class="badge mono">0</span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Name</th>
-              <th>Phone</th>
-              <th>Host</th>
-              <th>Purpose</th>
-              <th>Status</th>
-              <th>Check In</th>
-              <th>Check Out</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody id="visitors-tbody">
-            <tr><td colspan="9" class="empty-cell">Loading visitors...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-header">
-        <h2 class="card-title">Assets</h2>
-        <span id="assets-count" class="badge mono">0</span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Asset Name</th>
-              <th>Category</th>
-              <th>Calibration</th>
-              <th>Compliance</th>
-              <th>Status</th>
-              <th>Current Holder</th>
-              <th>Destination</th>
-              <th>Due Time</th>
-            </tr>
-          </thead>
-          <tbody id="assets-tbody">
-            <tr><td colspan="9" class="empty-cell">Loading assets...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-header">
-        <h2 class="card-title">Recent Audit Logs</h2>
-        <span id="logs-count" class="badge mono">0</span>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Log ID</th>
-              <th>Timestamp</th>
-              <th>Entity</th>
-              <th>Entity ID</th>
-              <th>Action</th>
-              <th>Compliance / Metadata</th>
-            </tr>
-          </thead>
-          <tbody id="logs-tbody">
-            <tr><td colspan="6" class="empty-cell">Loading audit logs...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+  <!-- Toast Notification Stack -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- Admin PIN Gate Modal -->
   <div id="pin-modal" class="modal-backdrop hidden">
@@ -138,7 +305,7 @@
       <div class="modal-header">
         <h2 class="modal-title">Administrator Access Required</h2>
       </div>
-      <p class="modal-subtitle">Enter the Admin PIN to view operational telemetry, audit signatures, and pass controls.</p>
+      <p class="modal-subtitle">Enter the Admin PIN to view operational telemetry, watchlist controls, and audit records.</p>
       <div id="pin-error" class="banner banner-danger hidden"></div>
       <form id="pin-form">
         <div class="form-group">
@@ -153,8 +320,68 @@
             required
           >
         </div>
-        <button id="pin-submit-btn" type="submit" class="btn btn-primary btn-block">Unlock Dashboard</button>
+        <button id="pin-submit-btn" type="submit" class="btn btn-primary btn-block">Unlock Command Center</button>
       </form>
+    </div>
+  </div>
+
+  <!-- Add Asset Modal -->
+  <div id="add-asset-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">Add Lab Asset</h2>
+        <button id="close-add-asset-btn" type="button" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div id="add-asset-error" class="banner banner-danger hidden"></div>
+      <form id="add-asset-form">
+        <div class="form-group">
+          <label class="form-label" for="new-asset-id">Asset ID</label>
+          <input id="new-asset-id" class="form-input mono" type="text" required placeholder="AST-105">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-asset-name">Asset Name</label>
+          <input id="new-asset-name" class="form-input" type="text" required placeholder="Keysight Signal Analyzer">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-asset-category">Category</label>
+          <input id="new-asset-category" class="form-input" type="text" required placeholder="RF Instrumentation">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="new-asset-calibration">Calibration Status</label>
+          <select id="new-asset-calibration" class="form-select">
+            <option value="Valid">Valid</option>
+            <option value="Expired">Expired</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="check-item" style="padding: 4px 0;">
+            <input id="new-asset-compliance" type="checkbox" checked>
+            <span>Require 3-Point Compliance Checklist &amp; Signature</span>
+          </label>
+        </div>
+        <button id="create-asset-submit-btn" type="submit" class="btn btn-primary btn-block">Create Asset</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Printable Asset QR Label Modal -->
+  <div id="asset-qr-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header no-print">
+        <h2 class="modal-title">Asset QR Label</h2>
+        <button id="close-asset-qr-btn" type="button" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div class="qr-label-sheet">
+        <h3 id="qr-label-name" class="qr-label-name"></h3>
+        <div id="qr-label-meta" class="qr-label-meta mono"></div>
+        <div class="qr-frame">
+          <img id="asset-qr-img" width="220" height="220" alt="Asset QR code" style="display: block;">
+        </div>
+        <div id="qr-label-payload" class="pass-payload mono" style="margin-top: 12px;"></div>
+      </div>
+      <div class="toolbar no-print" style="margin-top: 18px; justify-content: flex-end;">
+        <button id="print-asset-qr-btn" type="button" class="btn btn-primary btn-block">Print QR Label</button>
+      </div>
     </div>
   </div>
 
@@ -214,6 +441,27 @@
   <script>
     (function () {
       const PIN_STORAGE_KEY = 'gateflow_pin';
+      const THEME_STORAGE_KEY = 'gateflow_theme';
+
+      const tabTitles = {
+        overview: 'Overview',
+        visitors: 'Visitors',
+        assets: 'Assets & Lab',
+        watchlist: 'Watchlist',
+        logs: 'Audit Logs'
+      };
+
+      const navButtons = Array.from(document.querySelectorAll('.admin-nav-btn'));
+      const tabPanels = {
+        overview: document.getElementById('tab-overview'),
+        visitors: document.getElementById('tab-visitors'),
+        assets: document.getElementById('tab-assets'),
+        watchlist: document.getElementById('tab-watchlist'),
+        logs: document.getElementById('tab-logs')
+      };
+      const topbarTitle = document.getElementById('topbar-title');
+      const themeToggleBtn = document.getElementById('theme-toggle-btn');
+
       const pinModal = document.getElementById('pin-modal');
       const pinForm = document.getElementById('pin-form');
       const pinInput = document.getElementById('pin-input');
@@ -221,14 +469,38 @@
       const pinSubmitBtn = document.getElementById('pin-submit-btn');
 
       const adminBanner = document.getElementById('admin-banner');
+      const syncStatus = document.getElementById('sync-status');
+
       const kpiVisitors = document.getElementById('kpi-visitors');
       const kpiAssets = document.getElementById('kpi-assets');
       const kpiOverdue = document.getElementById('kpi-overdue');
-      const syncStatus = document.getElementById('sync-status');
+      const kpiWatchlist = document.getElementById('kpi-watchlist');
 
+      const visitorSearchInput = document.getElementById('visitor-search');
+      const filterPills = Array.from(document.querySelectorAll('#visitor-filter-pills .filter-pill'));
       const visitorsTbody = document.getElementById('visitors-tbody');
       const assetsTbody = document.getElementById('assets-tbody');
+      const watchlistTbody = document.getElementById('watchlist-tbody');
       const logsTbody = document.getElementById('logs-tbody');
+      const overviewActivityFeed = document.getElementById('overview-activity-feed');
+
+      const addAssetModal = document.getElementById('add-asset-modal');
+      const openAddAssetBtn = document.getElementById('open-add-asset-btn');
+      const closeAddAssetBtn = document.getElementById('close-add-asset-btn');
+      const addAssetForm = document.getElementById('add-asset-form');
+      const addAssetError = document.getElementById('add-asset-error');
+      const createAssetSubmitBtn = document.getElementById('create-asset-submit-btn');
+
+      const assetQrModal = document.getElementById('asset-qr-modal');
+      const closeAssetQrBtn = document.getElementById('close-asset-qr-btn');
+      const printAssetQrBtn = document.getElementById('print-asset-qr-btn');
+      const qrLabelName = document.getElementById('qr-label-name');
+      const qrLabelMeta = document.getElementById('qr-label-meta');
+      const assetQrImg = document.getElementById('asset-qr-img');
+      const qrLabelPayload = document.getElementById('qr-label-payload');
+
+      const watchlistForm = document.getElementById('watchlist-form');
+      const wlSubmitBtn = document.getElementById('wl-submit-btn');
 
       const signatureModal = document.getElementById('signature-modal');
       const signatureMeta = document.getElementById('signature-meta');
@@ -243,9 +515,51 @@
       const printRollcallBtn = document.getElementById('print-rollcall-btn');
       const closeRollcallBtn = document.getElementById('close-rollcall-btn');
 
+      const toastContainer = document.getElementById('toast-container');
+
       let pollTimer = null;
       let latestDashboardData = null;
       let signatureByLogId = {};
+      let assetById = {};
+      let visitorFilterStatus = 'All';
+      let visitorSearchQuery = '';
+      let lastSeenLogId = null;
+
+      // Theme management
+      function syncThemeButton() {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        themeToggleBtn.textContent = isDark ? 'Light Mode' : 'Dark Mode';
+      }
+
+      themeToggleBtn.addEventListener('click', function () {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        if (isDark) {
+          document.documentElement.removeAttribute('data-theme');
+          try { localStorage.setItem(THEME_STORAGE_KEY, 'light'); } catch (_) {}
+        } else {
+          document.documentElement.setAttribute('data-theme', 'dark');
+          try { localStorage.setItem(THEME_STORAGE_KEY, 'dark'); } catch (_) {}
+        }
+        syncThemeButton();
+      });
+      syncThemeButton();
+
+      // Sidebar tab switching
+      function switchTab(tabKey) {
+        Object.keys(tabPanels).forEach(function (k) {
+          tabPanels[k].classList.toggle('hidden', k !== tabKey);
+        });
+        navButtons.forEach(function (btn) {
+          btn.classList.toggle('active', btn.getAttribute('data-tab') === tabKey);
+        });
+        topbarTitle.textContent = tabTitles[tabKey] || 'Overview';
+      }
+
+      navButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          switchTab(btn.getAttribute('data-tab'));
+        });
+      });
 
       function getStoredPin() {
         return sessionStorage.getItem(PIN_STORAGE_KEY) || '';
@@ -254,6 +568,9 @@
       function showAdminBanner(type, msg) {
         adminBanner.textContent = msg;
         adminBanner.className = 'banner banner-' + type;
+        setTimeout(function () {
+          adminBanner.classList.add('hidden');
+        }, 5000);
       }
 
       function stopPolling() {
@@ -321,10 +638,19 @@
         });
       }
 
+      function getInitials(name) {
+        const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+        if (parts.length === 0) return '?';
+        if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+        return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+      }
+
       function visitorBadge(status) {
         if (status === 'Checked In') return '<span class="badge badge-active">Checked In</span>';
         if (status === 'Pending') return '<span class="badge badge-pending">Pending</span>';
-        if (status === 'Revoked') return '<span class="badge badge-danger">Revoked</span>';
+        if (status === 'Revoked' || status === 'Watchlist Blocked') {
+          return '<span class="badge badge-danger">' + escapeHtml(status) + '</span>';
+        }
         return '<span class="badge">' + escapeHtml(status) + '</span>';
       }
 
@@ -343,21 +669,46 @@
         return '<span class="badge badge-pending">' + escapeHtml(asset.status) + '</span>';
       }
 
-      function formatComplianceMeta(log) {
-        const jsonStr = log.compliance_json;
-        if (!jsonStr) return '-';
+      function actionBadge(action) {
+        if (action === 'CHECK_IN' || action === 'RETURN' || action === 'ASSET_CREATED') {
+          return '<span class="badge badge-active">' + escapeHtml(action) + '</span>';
+        }
+        if (action === 'CHECK_OUT') {
+          return '<span class="badge badge-pending">' + escapeHtml(action) + '</span>';
+        }
+        if (action === 'REVOKE' || action === 'WATCHLIST_ALERT') {
+          return '<span class="badge badge-danger">' + escapeHtml(action) + '</span>';
+        }
+        return '<span class="badge">' + escapeHtml(action) + '</span>';
+      }
+
+      function summarizeComplianceText(jsonStr) {
+        if (!jsonStr) return '';
         try {
           const obj = JSON.parse(jsonStr);
           const parts = [];
           if (obj.holder) parts.push('Holder: ' + obj.holder);
           if (obj.destination) parts.push('Dest: ' + obj.destination);
           if (obj.ppe_verified && obj.equipment_inspected && obj.supervisor_authorized) {
-            parts.push('Compliance: PPE + Inspected + Supervisor');
+            parts.push('Compliance Verified');
           }
           if (obj.returned_from_holder) parts.push('From: ' + obj.returned_from_holder);
-          if (obj.previous_status) parts.push('Previous Status: ' + obj.previous_status);
+          if (obj.previous_status) parts.push('Prev: ' + obj.previous_status);
+          if (obj.reason) parts.push('Reason: ' + obj.reason);
+          if (obj.name && obj.category) parts.push(obj.name + ' (' + obj.category + ')');
+          return parts.join(' | ');
+        } catch (_) {
+          return String(jsonStr);
+        }
+      }
 
-          let html = parts.length ? escapeHtml(parts.join(' | ')) : '-';
+      function formatComplianceMeta(log) {
+        const jsonStr = log.compliance_json;
+        if (!jsonStr) return '-';
+        try {
+          const obj = JSON.parse(jsonStr);
+          const text = summarizeComplianceText(jsonStr);
+          let html = text ? escapeHtml(text) : '-';
           if (obj.signature) {
             signatureByLogId[String(log.id)] = {
               signature: obj.signature,
@@ -372,6 +723,218 @@
         } catch (_) {
           return escapeHtml(jsonStr);
         }
+      }
+
+      // Toast Notifications
+      function showToast(log) {
+        const toast = document.createElement('div');
+        let variant = 'toast';
+        if (log.action === 'WATCHLIST_ALERT' || log.action === 'REVOKE') {
+          variant += ' toast-danger';
+        } else if (log.action === 'CHECK_OUT') {
+          variant += ' toast-warning';
+        } else if (log.action === 'CHECK_IN' || log.action === 'RETURN' || log.action === 'ASSET_CREATED') {
+          variant += ' toast-success';
+        }
+        toast.className = variant;
+
+        const detail = summarizeComplianceText(log.compliance_json);
+        const bodyText = log.entity_type.toUpperCase() + ' ' + log.entity_id + (detail ? ' — ' + detail : '');
+
+        toast.innerHTML =
+          '<div class="toast-head">' +
+          '<span class="toast-title">' + escapeHtml(log.action.replace(/_/g, ' ')) + '</span>' +
+          '<button type="button" class="toast-close" aria-label="Dismiss">&times;</button>' +
+          '</div>' +
+          '<div class="toast-body">' + escapeHtml(bodyText) + '</div>';
+
+        const closeBtn = toast.querySelector('.toast-close');
+        closeBtn.addEventListener('click', function () {
+          toast.remove();
+        });
+
+        toastContainer.appendChild(toast);
+        setTimeout(function () {
+          if (toast.parentNode) toast.remove();
+        }, 5500);
+      }
+
+      function processNewLogToasts(auditLogs) {
+        if (!Array.isArray(auditLogs) || auditLogs.length === 0) return;
+        const maxId = auditLogs.reduce(function (m, l) { return Math.max(m, Number(l.id) || 0); }, 0);
+        if (lastSeenLogId === null) {
+          lastSeenLogId = maxId;
+          return;
+        }
+        if (maxId > lastSeenLogId) {
+          const fresh = auditLogs
+            .filter(function (l) { return Number(l.id) > lastSeenLogId; })
+            .sort(function (a, b) { return a.id - b.id; });
+          fresh.slice(-4).forEach(showToast);
+          lastSeenLogId = maxId;
+        }
+      }
+
+      // Pure SVG Donut + CSS Segmented Bars for Overview
+      function renderOverviewCharts(data) {
+        const visitors = data.visitors || [];
+        const assets = data.assets || [];
+
+        const checkedIn = visitors.filter(function (v) { return v.status === 'Checked In'; }).length;
+        const pending = visitors.filter(function (v) { return v.status === 'Pending'; }).length;
+        const checkedOut = visitors.filter(function (v) { return v.status === 'Checked Out'; }).length;
+        const blocked = visitors.filter(function (v) { return v.status === 'Revoked' || v.status === 'Watchlist Blocked'; }).length;
+        const vTotal = visitors.length;
+
+        document.getElementById('chart-visitors-total').textContent = vTotal;
+        document.getElementById('visitor-donut-center').textContent = String(vTotal);
+
+        const segments = [
+          { label: 'Checked In', count: checkedIn, color: '#16A34A' },
+          { label: 'Pending', count: pending, color: '#D97706' },
+          { label: 'Checked Out', count: checkedOut, color: '#64748B' },
+          { label: 'Revoked / Blocked', count: blocked, color: '#DC2626' }
+        ];
+
+        const circumference = 2 * Math.PI * 44;
+        let offset = 0;
+        const segGroup = document.getElementById('visitor-donut-segments');
+        if (vTotal === 0) {
+          segGroup.innerHTML = '';
+        } else {
+          segGroup.innerHTML = segments
+            .filter(function (s) { return s.count > 0; })
+            .map(function (s) {
+              const len = (s.count / vTotal) * circumference;
+              const circle =
+                '<circle cx="60" cy="60" r="44" fill="none" stroke="' + s.color + '" stroke-width="14" ' +
+                'stroke-dasharray="' + len.toFixed(2) + ' ' + (circumference - len).toFixed(2) + '" ' +
+                'stroke-dashoffset="' + (-offset).toFixed(2) + '"></circle>';
+              offset += len;
+              return circle;
+            })
+            .join('');
+        }
+
+        document.getElementById('visitor-chart-legend').innerHTML = segments
+          .map(function (s) {
+            const pct = vTotal > 0 ? Math.round((s.count / vTotal) * 100) : 0;
+            return (
+              '<div class="legend-row">' +
+              '<span class="legend-label"><span class="legend-dot" style="background:' + s.color + ';"></span>' + escapeHtml(s.label) + '</span>' +
+              '<span class="legend-val mono">' + s.count + ' (' + pct + '%)</span>' +
+              '</div>'
+            );
+          })
+          .join('');
+
+        // Asset Availability & Calibration segmented bars
+        const aTotal = assets.length;
+        document.getElementById('chart-assets-total').textContent = aTotal;
+
+        const avail = assets.filter(function (a) { return a.status === 'Available'; }).length;
+        const outNormal = assets.filter(function (a) { return a.status !== 'Available' && !a.overdue; }).length;
+        const outOverdue = assets.filter(function (a) { return a.overdue; }).length;
+
+        const calValid = assets.filter(function (a) { return (a.calibration_status || 'Valid') !== 'Expired'; }).length;
+        const calExpired = assets.filter(function (a) { return a.calibration_status === 'Expired'; }).length;
+
+        const pctOf = function (n) { return aTotal > 0 ? ((n / aTotal) * 100).toFixed(1) : '0'; };
+
+        document.getElementById('asset-bars-container').innerHTML =
+          '<div>' +
+            '<div class="bar-row-head">' +
+              '<span class="bar-row-label">Custody Status</span>' +
+              '<span class="bar-row-count mono">' + avail + ' Available / ' + outNormal + ' Out / ' + outOverdue + ' Overdue</span>' +
+            '</div>' +
+            '<div class="bar-track">' +
+              '<div class="bar-seg" style="width:' + pctOf(avail) + '%; background:#16A34A;"></div>' +
+              '<div class="bar-seg" style="width:' + pctOf(outNormal) + '%; background:#D97706;"></div>' +
+              '<div class="bar-seg" style="width:' + pctOf(outOverdue) + '%; background:#DC2626;"></div>' +
+            '</div>' +
+          '</div>' +
+          '<div>' +
+            '<div class="bar-row-head">' +
+              '<span class="bar-row-label">Calibration Compliance</span>' +
+              '<span class="bar-row-count mono">' + calValid + ' Valid / ' + calExpired + ' Expired</span>' +
+            '</div>' +
+            '<div class="bar-track">' +
+              '<div class="bar-seg" style="width:' + pctOf(calValid) + '%; background:#2563EB;"></div>' +
+              '<div class="bar-seg" style="width:' + pctOf(calExpired) + '%; background:#DC2626;"></div>' +
+            '</div>' +
+          '</div>';
+
+        const recent = (data.auditLogs || []).slice(0, 8);
+        if (recent.length === 0) {
+          overviewActivityFeed.innerHTML = '<div class="empty-cell">No activity recorded yet.</div>';
+        } else {
+          overviewActivityFeed.innerHTML = recent
+            .map(function (log) {
+              const summary = summarizeComplianceText(log.compliance_json);
+              return (
+                '<div class="activity-item">' +
+                '<div class="activity-main">' +
+                  actionBadge(log.action) +
+                  '<strong class="mono">' + escapeHtml(log.entity_id) + '</strong>' +
+                  '<span class="activity-meta">' + escapeHtml(summary || log.entity_type) + '</span>' +
+                '</div>' +
+                '<span class="poll-indicator mono">' + formatTime(log.timestamp) + '</span>' +
+                '</div>'
+              );
+            })
+            .join('');
+        }
+      }
+
+      function renderVisitorsTable(visitors) {
+        const q = visitorSearchQuery.trim().toLowerCase();
+        const filtered = (visitors || []).filter(function (v) {
+          if (visitorFilterStatus !== 'All' && v.status !== visitorFilterStatus) {
+            return false;
+          }
+          if (!q) return true;
+          return (
+            String(v.id || '').toLowerCase().includes(q) ||
+            String(v.name || '').toLowerCase().includes(q) ||
+            String(v.phone || '').toLowerCase().includes(q) ||
+            String(v.host || '').toLowerCase().includes(q) ||
+            String(v.purpose || '').toLowerCase().includes(q)
+          );
+        });
+
+        document.getElementById('visitors-count').textContent = filtered.length + ' / ' + (visitors || []).length;
+
+        if (filtered.length === 0) {
+          visitorsTbody.innerHTML = '<tr><td colspan="10" class="empty-cell">No matching visitor records.</td></tr>';
+          return;
+        }
+
+        visitorsTbody.innerHTML = filtered
+          .map(function (v) {
+            const canRevoke = v.status === 'Checked In' || v.status === 'Pending';
+            const actionHtml = canRevoke
+              ? '<button type="button" class="btn btn-danger btn-sm" data-revoke-id="' + escapeHtml(v.id) + '">Revoke</button>'
+              : '-';
+            const avatarHtml = v.photo_data
+              ? '<img class="avatar-thumb" src="' + escapeHtml(v.photo_data) + '" alt="' + escapeHtml(v.name) + '">'
+              : '<span class="avatar-fallback">' + escapeHtml(getInitials(v.name)) + '</span>';
+
+            return (
+              '<tr>' +
+              '<td>' + avatarHtml + '</td>' +
+              '<td class="mono">' + escapeHtml(v.id) + '</td>' +
+              '<td><strong>' + escapeHtml(v.name) + '</strong></td>' +
+              '<td class="mono">' + escapeHtml(v.phone) + '</td>' +
+              '<td>' + escapeHtml(v.host) + '</td>' +
+              '<td>' + escapeHtml(v.purpose) + '</td>' +
+              '<td>' + visitorBadge(v.status) + '</td>' +
+              '<td class="mono">' + formatTime(v.check_in_time) + '</td>' +
+              '<td class="mono">' + formatTime(v.check_out_time) + '</td>' +
+              '<td>' + actionHtml + '</td>' +
+              '</tr>'
+            );
+          })
+          .join('');
       }
 
       function renderRollCall() {
@@ -402,43 +965,30 @@
       function renderDashboard(data) {
         latestDashboardData = data;
         signatureByLogId = {};
+        assetById = {};
+        (data.assets || []).forEach(function (a) { assetById[a.id] = a; });
+
+        processNewLogToasts(data.auditLogs);
 
         kpiVisitors.textContent = data.kpis.activeVisitors;
         kpiAssets.textContent = data.kpis.checkedOutAssets;
         kpiOverdue.textContent = data.kpis.overdueItems;
+        kpiWatchlist.textContent = data.kpis.watchlistCount !== undefined ? data.kpis.watchlistCount : (data.watchlist || []).length;
 
-        document.getElementById('visitors-count').textContent = data.visitors.length;
+        document.getElementById('nav-visitors-count').textContent = data.visitors.length;
+        document.getElementById('nav-assets-count').textContent = data.assets.length;
+        document.getElementById('nav-watchlist-count').textContent = (data.watchlist || []).length;
+        document.getElementById('nav-logs-count').textContent = data.auditLogs.length;
+
         document.getElementById('assets-count').textContent = data.assets.length;
+        document.getElementById('watchlist-count').textContent = (data.watchlist || []).length;
         document.getElementById('logs-count').textContent = data.auditLogs.length;
 
-        if (data.visitors.length === 0) {
-          visitorsTbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No visitor records.</td></tr>';
-        } else {
-          visitorsTbody.innerHTML = data.visitors
-            .map(function (v) {
-              const canRevoke = v.status === 'Checked In' || v.status === 'Pending';
-              const actionHtml = canRevoke
-                ? '<button type="button" class="btn btn-danger btn-sm" data-revoke-id="' + escapeHtml(v.id) + '">Revoke</button>'
-                : '-';
-              return (
-                '<tr>' +
-                '<td class="mono">' + escapeHtml(v.id) + '</td>' +
-                '<td><strong>' + escapeHtml(v.name) + '</strong></td>' +
-                '<td class="mono">' + escapeHtml(v.phone) + '</td>' +
-                '<td>' + escapeHtml(v.host) + '</td>' +
-                '<td>' + escapeHtml(v.purpose) + '</td>' +
-                '<td>' + visitorBadge(v.status) + '</td>' +
-                '<td class="mono">' + formatTime(v.check_in_time) + '</td>' +
-                '<td class="mono">' + formatTime(v.check_out_time) + '</td>' +
-                '<td>' + actionHtml + '</td>' +
-                '</tr>'
-              );
-            })
-            .join('');
-        }
+        renderOverviewCharts(data);
+        renderVisitorsTable(data.visitors);
 
         if (data.assets.length === 0) {
-          assetsTbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No asset records.</td></tr>';
+          assetsTbody.innerHTML = '<tr><td colspan="10" class="empty-cell">No asset records.</td></tr>';
         } else {
           assetsTbody.innerHTML = data.assets
             .map(function (a) {
@@ -457,6 +1007,27 @@
                 '<td>' + escapeHtml(a.current_holder || '-') + '</td>' +
                 '<td>' + escapeHtml(a.destination || '-') + '</td>' +
                 '<td class="mono">' + formatTime(a.due_time) + '</td>' +
+                '<td><button type="button" class="btn btn-secondary btn-sm" data-asset-qr-id="' + escapeHtml(a.id) + '">Show QR</button></td>' +
+                '</tr>'
+              );
+            })
+            .join('');
+        }
+
+        const wl = data.watchlist || [];
+        if (wl.length === 0) {
+          watchlistTbody.innerHTML = '<tr><td colspan="6" class="empty-cell">No watchlist entries.</td></tr>';
+        } else {
+          watchlistTbody.innerHTML = wl
+            .map(function (entry) {
+              return (
+                '<tr>' +
+                '<td class="mono">#' + escapeHtml(entry.id) + '</td>' +
+                '<td><strong>' + escapeHtml(entry.name) + '</strong></td>' +
+                '<td class="mono">' + escapeHtml(entry.phone) + '</td>' +
+                '<td>' + escapeHtml(entry.reason) + '</td>' +
+                '<td class="mono">' + formatTime(entry.created_at) + '</td>' +
+                '<td><button type="button" class="btn btn-secondary btn-sm" data-remove-watchlist-id="' + escapeHtml(entry.id) + '">Remove</button></td>' +
                 '</tr>'
               );
             })
@@ -474,7 +1045,7 @@
                 '<td class="mono">' + formatTime(log.timestamp) + '</td>' +
                 '<td>' + escapeHtml(log.entity_type) + '</td>' +
                 '<td class="mono">' + escapeHtml(log.entity_id) + '</td>' +
-                '<td class="mono"><strong>' + escapeHtml(log.action) + '</strong></td>' +
+                '<td>' + actionBadge(log.action) + '</td>' +
                 '<td>' + formatComplianceMeta(log) + '</td>' +
                 '</tr>'
               );
@@ -486,7 +1057,7 @@
           renderRollCall();
         }
 
-        syncStatus.textContent = 'Live · ' + formatTime(data.serverTime);
+        syncStatus.textContent = formatTime(data.serverTime);
       }
 
       async function pollDashboard() {
@@ -516,6 +1087,23 @@
         pollTimer = setInterval(pollDashboard, 2000);
       }
 
+      // Visitor search & status filter pills
+      visitorSearchInput.addEventListener('input', function () {
+        visitorSearchQuery = visitorSearchInput.value;
+        if (latestDashboardData) renderVisitorsTable(latestDashboardData.visitors);
+      });
+
+      filterPills.forEach(function (pill) {
+        pill.addEventListener('click', function () {
+          visitorFilterStatus = pill.getAttribute('data-status');
+          filterPills.forEach(function (p) {
+            p.classList.toggle('active', p === pill);
+          });
+          if (latestDashboardData) renderVisitorsTable(latestDashboardData.visitors);
+        });
+      });
+
+      // Revoke visitor pass
       visitorsTbody.addEventListener('click', async function (e) {
         const btn = e.target.closest('[data-revoke-id]');
         if (!btn) return;
@@ -525,9 +1113,7 @@
         try {
           const res = await fetch('/api/visitors/' + encodeURIComponent(visitorId) + '/revoke', {
             method: 'POST',
-            headers: {
-              'x-pin': getStoredPin()
-            }
+            headers: { 'x-pin': getStoredPin() }
           });
           const data = await res.json();
           if (res.status === 401 || res.status === 403) {
@@ -548,6 +1134,147 @@
         }
       });
 
+      // Add Asset Modal & Submit
+      openAddAssetBtn.addEventListener('click', function () {
+        addAssetForm.reset();
+        addAssetError.classList.add('hidden');
+        document.getElementById('new-asset-compliance').checked = true;
+        addAssetModal.classList.remove('hidden');
+        setTimeout(function () { document.getElementById('new-asset-id').focus(); }, 50);
+      });
+
+      closeAddAssetBtn.addEventListener('click', function () {
+        addAssetModal.classList.add('hidden');
+      });
+
+      addAssetForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        createAssetSubmitBtn.disabled = true;
+        addAssetError.classList.add('hidden');
+
+        const payload = {
+          id: document.getElementById('new-asset-id').value.trim(),
+          name: document.getElementById('new-asset-name').value.trim(),
+          category: document.getElementById('new-asset-category').value.trim(),
+          calibration_status: document.getElementById('new-asset-calibration').value,
+          requires_compliance: document.getElementById('new-asset-compliance').checked
+        };
+
+        try {
+          const res = await fetch('/api/assets', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-pin': getStoredPin()
+            },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            addAssetError.textContent = data.error || 'Failed to create asset.';
+            addAssetError.classList.remove('hidden');
+            return;
+          }
+          addAssetModal.classList.add('hidden');
+          showAdminBanner('success', data.message);
+          pollDashboard();
+        } catch (err) {
+          addAssetError.textContent = 'Network error: ' + err.message;
+          addAssetError.classList.remove('hidden');
+        } finally {
+          createAssetSubmitBtn.disabled = false;
+        }
+      });
+
+      // Show Asset QR Label Modal
+      assetsTbody.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-asset-qr-id]');
+        if (!btn) return;
+        const assetId = btn.getAttribute('data-asset-qr-id');
+        const asset = assetById[assetId];
+        if (!asset) return;
+
+        const payload = 'ASSET:' + asset.id;
+        qrLabelName.textContent = asset.name;
+        qrLabelMeta.textContent = asset.id + ' | ' + asset.category + ' | Calibration: ' + (asset.calibration_status || 'Valid');
+        qrLabelPayload.textContent = payload;
+        assetQrImg.src = '/api/qr?text=' + encodeURIComponent(payload);
+        assetQrModal.classList.remove('hidden');
+      });
+
+      function closeAssetQrModal() {
+        assetQrModal.classList.add('hidden');
+        document.body.classList.remove('printing-asset-qr');
+      }
+
+      closeAssetQrBtn.addEventListener('click', closeAssetQrModal);
+      printAssetQrBtn.addEventListener('click', function () {
+        document.body.classList.remove('printing-rollcall');
+        document.body.classList.add('printing-asset-qr');
+        window.print();
+      });
+
+      // Watchlist Create & Delete
+      watchlistForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        wlSubmitBtn.disabled = true;
+
+        const payload = {
+          name: document.getElementById('wl-name').value.trim(),
+          phone: document.getElementById('wl-phone').value.trim(),
+          reason: document.getElementById('wl-reason').value.trim()
+        };
+
+        try {
+          const res = await fetch('/api/watchlist', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-pin': getStoredPin()
+            },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showAdminBanner('danger', data.error || 'Failed to add watchlist entry.');
+            return;
+          }
+          watchlistForm.reset();
+          showAdminBanner('success', 'Added ' + data.name + ' to security watchlist.');
+          pollDashboard();
+        } catch (err) {
+          showAdminBanner('danger', 'Network error: ' + err.message);
+        } finally {
+          wlSubmitBtn.disabled = false;
+        }
+      });
+
+      watchlistTbody.addEventListener('click', async function (e) {
+        const btn = e.target.closest('[data-remove-watchlist-id]');
+        if (!btn) return;
+        const entryId = btn.getAttribute('data-remove-watchlist-id');
+        btn.disabled = true;
+
+        try {
+          const res = await fetch('/api/watchlist/' + encodeURIComponent(entryId), {
+            method: 'DELETE',
+            headers: { 'x-pin': getStoredPin() }
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showAdminBanner('danger', data.error || 'Failed to remove watchlist entry.');
+            btn.disabled = false;
+            return;
+          }
+          showAdminBanner('success', 'Removed watchlist entry #' + entryId + '.');
+          pollDashboard();
+        } catch (err) {
+          showAdminBanner('danger', 'Network error: ' + err.message);
+          btn.disabled = false;
+        }
+      });
+
+      // View Compliance Signature Modal
       logsTbody.addEventListener('click', function (e) {
         const btn = e.target.closest('[data-signature-log-id]');
         if (!btn) return;
@@ -572,8 +1299,10 @@
         }
       });
 
+      // Emergency Roll Call Modal
       evacuationBtn.addEventListener('click', function () {
         renderRollCall();
+        document.body.classList.remove('printing-asset-qr');
         document.body.classList.add('printing-rollcall');
         evacuationModal.classList.remove('hidden');
       });
@@ -584,6 +1313,7 @@
       });
 
       printRollcallBtn.addEventListener('click', function () {
+        document.body.classList.remove('printing-asset-qr');
         document.body.classList.add('printing-rollcall');
         window.print();
       });

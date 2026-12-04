@@ -44,15 +44,32 @@
           <label class="form-label" for="purpose">Purpose of Visit</label>
           <input class="form-input" id="purpose" name="purpose" type="text" required placeholder="Optical Bench Calibration">
         </div>
+        <div class="form-group">
+          <label class="form-label" for="photo-input">Photo ID (Optional)</label>
+          <div class="photo-capture-box">
+            <div class="photo-capture-row">
+              <img id="photo-preview" class="photo-preview-circle hidden" alt="Visitor photo preview">
+              <div style="flex: 1; min-width: 150px;">
+                <input id="photo-input" type="file" accept="image/*" capture="user" class="hidden">
+                <label for="photo-input" class="btn btn-secondary btn-sm" style="cursor: pointer;">Take Photo ID</label>
+                <button id="clear-photo-btn" type="button" class="btn btn-secondary btn-sm hidden" style="margin-left: 6px;">Remove</button>
+                <div id="photo-status" class="signature-hint">Optional selfie for visual gate verification.</div>
+              </div>
+            </div>
+          </div>
+        </div>
         <button id="submit-btn" type="submit" class="btn btn-primary btn-block">Generate Digital Pass</button>
       </form>
     </section>
 
     <section id="pass-card" class="card pass-badge-card hidden">
       <div class="pass-header">
-        <div>
-          <div class="detail-item-label">Digital Visitor Pass</div>
-          <div class="pass-id mono" id="pass-id"></div>
+        <div class="pass-header-left">
+          <img id="pass-avatar" class="pass-avatar hidden" alt="Visitor photo">
+          <div>
+            <div class="detail-item-label">Digital Visitor Pass</div>
+            <div class="pass-id mono" id="pass-id"></div>
+          </div>
         </div>
         <span id="pass-status" class="badge badge-pending">Pending</span>
       </div>
@@ -118,7 +135,54 @@
       const livePassBar = document.getElementById('live-pass-bar');
       const liveClockEl = document.getElementById('live-clock');
       const revokedBanner = document.getElementById('revoked-banner');
+      const photoInput = document.getElementById('photo-input');
+      const photoPreview = document.getElementById('photo-preview');
+      const clearPhotoBtn = document.getElementById('clear-photo-btn');
+      const photoStatus = document.getElementById('photo-status');
+      const passAvatar = document.getElementById('pass-avatar');
       let clockTimer = null;
+      let capturedPhotoData = null;
+
+      function resetPhotoCapture() {
+        capturedPhotoData = null;
+        photoInput.value = '';
+        photoPreview.removeAttribute('src');
+        photoPreview.classList.add('hidden');
+        clearPhotoBtn.classList.add('hidden');
+        photoStatus.textContent = 'Optional selfie for visual gate verification.';
+      }
+
+      photoInput.addEventListener('change', function () {
+        const file = photoInput.files && photoInput.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function (ev) {
+          const img = new Image();
+          img.onload = function () {
+            const maxW = 240;
+            const scale = img.width > maxW ? (maxW / img.width) : 1;
+            const targetW = Math.max(1, Math.round(img.width * scale));
+            const targetH = Math.max(1, Math.round(img.height * scale));
+
+            const canvas = document.createElement('canvas');
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+
+            capturedPhotoData = canvas.toDataURL('image/jpeg', 0.7);
+            photoPreview.src = capturedPhotoData;
+            photoPreview.classList.remove('hidden');
+            clearPhotoBtn.classList.remove('hidden');
+            photoStatus.textContent = 'Photo ID ready (' + targetW + 'x' + targetH + ').';
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+
+      clearPhotoBtn.addEventListener('click', resetPhotoCapture);
 
       function updateLiveClock() {
         const now = new Date();
@@ -154,7 +218,7 @@
       function statusBadgeClass(status) {
         if (status === 'Checked In') return 'badge badge-active';
         if (status === 'Pending') return 'badge badge-pending';
-        if (status === 'Revoked') return 'badge badge-danger';
+        if (status === 'Revoked' || status === 'Watchlist Blocked') return 'badge badge-danger';
         return 'badge';
       }
 
@@ -169,12 +233,26 @@
         document.getElementById('pass-host').textContent = visitor.host;
         document.getElementById('pass-purpose').textContent = visitor.purpose;
 
+        if (visitor.photo_data) {
+          passAvatar.src = visitor.photo_data;
+          passAvatar.classList.remove('hidden');
+        } else {
+          passAvatar.removeAttribute('src');
+          passAvatar.classList.add('hidden');
+        }
+
         const statusEl = document.getElementById('pass-status');
         statusEl.textContent = visitor.status;
         statusEl.className = statusBadgeClass(visitor.status);
 
         if (visitor.status === 'Revoked') {
           livePassBar.classList.add('hidden');
+          revokedBanner.textContent = 'This visitor pass has been revoked by facility security.';
+          revokedBanner.classList.remove('hidden');
+          stopLiveClock();
+        } else if (visitor.status === 'Watchlist Blocked') {
+          livePassBar.classList.add('hidden');
+          revokedBanner.textContent = visitor.security_notice || 'Security Notice: Registration flagged on facility watchlist. Security verification required at reception.';
           revokedBanner.classList.remove('hidden');
           stopLiveClock();
         } else {
@@ -203,7 +281,8 @@
           name: form.name.value.trim(),
           phone: form.phone.value.trim(),
           host: form.host.value.trim(),
-          purpose: form.purpose.value.trim()
+          purpose: form.purpose.value.trim(),
+          photo_data: capturedPhotoData
         };
 
         try {
@@ -230,6 +309,7 @@
         stopLiveClock();
         sessionStorage.removeItem('gateflow_visitor_id');
         form.reset();
+        resetPhotoCapture();
         passCard.classList.add('hidden');
         formCard.classList.remove('hidden');
         clearError();
