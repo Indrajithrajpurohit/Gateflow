@@ -78,6 +78,9 @@
         <div id="revoked-banner" class="banner banner-danger hidden">
           This visitor pass has been revoked by facility security.
         </div>
+        <div id="checkout-banner" class="banner banner-success hidden">
+          Checked Out — Thank you for visiting
+        </div>
 
         <div class="detail-grid">
           <div>
@@ -115,7 +118,7 @@
       </div>
 
       <div class="pass-actions">
-        <div class="banner banner-info" style="margin-bottom: 14px;">
+        <div id="pass-info-banner" class="banner banner-info" style="margin-bottom: 14px;">
           Present this QR code at the reception or lab scanner to check in and check out.
         </div>
 
@@ -135,13 +138,46 @@
       const livePassBar = document.getElementById('live-pass-bar');
       const liveClockEl = document.getElementById('live-clock');
       const revokedBanner = document.getElementById('revoked-banner');
+      const checkoutBanner = document.getElementById('checkout-banner');
+      const passInfoBanner = document.getElementById('pass-info-banner');
       const photoInput = document.getElementById('photo-input');
       const photoPreview = document.getElementById('photo-preview');
       const clearPhotoBtn = document.getElementById('clear-photo-btn');
       const photoStatus = document.getElementById('photo-status');
       const passAvatar = document.getElementById('pass-avatar');
       let clockTimer = null;
+      let statusPollTimer = null;
+      let activeVisitorId = null;
       let capturedPhotoData = null;
+
+      function stopStatusPolling() {
+        if (statusPollTimer) {
+          clearInterval(statusPollTimer);
+          statusPollTimer = null;
+        }
+      }
+
+      async function refreshVisitorStatus() {
+        if (!activeVisitorId || passCard.classList.contains('hidden')) return;
+        try {
+          const res = await fetch('/api/visitors/' + encodeURIComponent(activeVisitorId), { cache: 'no-store' });
+          if (!res.ok) return;
+          const visitor = await res.json();
+          renderPass(visitor, true);
+        } catch (_) {}
+      }
+
+      function startStatusPolling(visitorId) {
+        activeVisitorId = visitorId;
+        stopStatusPolling();
+        statusPollTimer = setInterval(refreshVisitorStatus, 3000);
+      }
+
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && activeVisitorId) {
+          refreshVisitorStatus();
+        }
+      });
 
       function resetPhotoCapture() {
         capturedPhotoData = null;
@@ -222,7 +258,7 @@
         return 'badge';
       }
 
-      function renderPass(visitor) {
+      function renderPass(visitor, isRefresh) {
         clearError();
         const payload = 'VISITOR:' + visitor.id;
 
@@ -245,27 +281,52 @@
         statusEl.textContent = visitor.status;
         statusEl.className = statusBadgeClass(visitor.status);
 
-        if (visitor.status === 'Revoked') {
+        if (visitor.status === 'Checked Out') {
           livePassBar.classList.add('hidden');
+          revokedBanner.classList.add('hidden');
+          passInfoBanner.classList.add('hidden');
+          checkoutBanner.textContent = 'Checked Out — Thank you for visiting';
+          checkoutBanner.classList.remove('hidden');
+          newPassBtn.textContent = 'Return to Registration';
+          stopLiveClock();
+          stopStatusPolling();
+        } else if (visitor.status === 'Revoked') {
+          livePassBar.classList.add('hidden');
+          checkoutBanner.classList.add('hidden');
+          passInfoBanner.classList.add('hidden');
           revokedBanner.textContent = 'This visitor pass has been revoked by facility security.';
           revokedBanner.classList.remove('hidden');
+          newPassBtn.textContent = 'Return to Registration';
           stopLiveClock();
+          stopStatusPolling();
         } else if (visitor.status === 'Watchlist Blocked') {
           livePassBar.classList.add('hidden');
+          checkoutBanner.classList.add('hidden');
+          passInfoBanner.classList.add('hidden');
           revokedBanner.textContent = visitor.security_notice || 'Security Notice: Registration flagged on facility watchlist. Security verification required at reception.';
           revokedBanner.classList.remove('hidden');
+          newPassBtn.textContent = 'Return to Registration';
           stopLiveClock();
+          stopStatusPolling();
         } else {
           revokedBanner.classList.add('hidden');
+          checkoutBanner.classList.add('hidden');
+          passInfoBanner.classList.remove('hidden');
           livePassBar.classList.remove('hidden');
+          newPassBtn.textContent = 'Register Another Visitor';
           startLiveClock();
+          if (!isRefresh) {
+            startStatusPolling(visitor.id);
+          }
         }
 
         const qrImg = document.getElementById('pass-qr');
-        qrImg.onerror = function () {
-          showError('Could not generate QR code. Your ID is ' + payload);
-        };
-        qrImg.src = '/api/qr?text=' + encodeURIComponent(payload);
+        if (!isRefresh || !qrImg.getAttribute('src')) {
+          qrImg.onerror = function () {
+            showError('Could not generate QR code. Your ID is ' + payload);
+          };
+          qrImg.src = '/api/qr?text=' + encodeURIComponent(payload);
+        }
 
         formCard.classList.add('hidden');
         passCard.classList.remove('hidden');
@@ -307,6 +368,8 @@
 
       newPassBtn.addEventListener('click', function () {
         stopLiveClock();
+        stopStatusPolling();
+        activeVisitorId = null;
         sessionStorage.removeItem('gateflow_visitor_id');
         form.reset();
         resetPhotoCapture();

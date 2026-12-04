@@ -1,0 +1,4 @@
+Start the server: node server.js
+Cloudflare tunnel: npx cloudflared tunnel --url http://localhost:3000
+Guard PIN: 1234
+Admin PIN: 9999

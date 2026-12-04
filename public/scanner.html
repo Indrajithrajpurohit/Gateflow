@@ -214,6 +214,19 @@
     </div>
   </div>
 
+  <!-- Confirmation Overlay Modal -->
+  <div id="confirmation-modal" class="modal-backdrop hidden">
+    <div class="modal-card" style="text-align: center;">
+      <div style="margin-bottom: 12px;">
+        <span id="confirm-badge" class="badge badge-active">Verified</span>
+      </div>
+      <h2 id="confirm-title" class="modal-title" style="margin-bottom: 8px;">QR Verified — Checked Out Successfully</h2>
+      <p id="confirm-detail" class="modal-subtitle mono" style="margin-bottom: 14px;"></p>
+      <p id="confirm-countdown" class="poll-indicator mono" style="margin: 0 0 16px;">Returning to scanner in 3s...</p>
+      <button id="scan-next-btn" type="button" class="btn btn-primary btn-block">Scan Next</button>
+    </div>
+  </div>
+
   <script>
     (function () {
       const PIN_STORAGE_KEY = 'gateflow_pin';
@@ -245,6 +258,12 @@
       const clearSigBtn = document.getElementById('clear-signature-btn');
       const visitorPanel = document.getElementById('visitor-panel');
       const visitorPhotoEl = document.getElementById('visitor-photo');
+      const confirmationModal = document.getElementById('confirmation-modal');
+      const confirmBadge = document.getElementById('confirm-badge');
+      const confirmTitle = document.getElementById('confirm-title');
+      const confirmDetail = document.getElementById('confirm-detail');
+      const confirmCountdown = document.getElementById('confirm-countdown');
+      const scanNextBtn = document.getElementById('scan-next-btn');
 
       let html5Qr = null;
       let cameraActive = false;
@@ -255,6 +274,8 @@
       let isDrawing = false;
       let hasSignature = false;
       let audioCtx = null;
+      let audioUnlocked = false;
+      let confirmTimer = null;
 
       function getStoredPin() {
         return sessionStorage.getItem(PIN_STORAGE_KEY) || '';
@@ -309,18 +330,48 @@
         if (!audioCtx) {
           audioCtx = new AudioCtor();
         }
-        if (audioCtx.state === 'suspended') {
-          audioCtx.resume().catch(function () {});
-        }
         return audioCtx;
       }
 
-      function playSuccessBeep() {
+      function unlockAudio() {
         try {
           const ctx = getAudioContext();
           if (!ctx) return;
-          const now = ctx.currentTime;
+          if (ctx.state === 'suspended') {
+            ctx.resume().catch(function () {});
+          }
+          if (!audioUnlocked) {
+            const buffer = ctx.createBuffer(1, 1, 22050);
+            const src = ctx.createBufferSource();
+            src.buffer = buffer;
+            src.connect(ctx.destination);
+            src.start(0);
+            audioUnlocked = true;
+          }
+        } catch (_) {}
+      }
 
+      ['touchstart', 'pointerdown', 'click'].forEach(function (evtName) {
+        document.addEventListener(evtName, unlockAudio, { passive: true, capture: true });
+      });
+
+      function playToneSequence(fn) {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          if (ctx.state === 'suspended') {
+            ctx.resume().then(function () {
+              fn(ctx);
+            }).catch(function () {});
+          } else {
+            fn(ctx);
+          }
+        } catch (_) {}
+      }
+
+      function playSuccessBeep() {
+        playToneSequence(function (ctx) {
+          const now = ctx.currentTime;
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = 'sine';
@@ -328,22 +379,19 @@
           osc.frequency.setValueAtTime(1320, now + 0.07);
 
           gain.gain.setValueAtTime(0.001, now);
-          gain.gain.exponentialRampToValueAtTime(0.18, now + 0.015);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          gain.gain.exponentialRampToValueAtTime(0.2, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
 
           osc.connect(gain);
           gain.connect(ctx.destination);
           osc.start(now);
-          osc.stop(now + 0.17);
-        } catch (_) {}
+          osc.stop(now + 0.18);
+        });
       }
 
       function playErrorBuzzer() {
-        try {
-          const ctx = getAudioContext();
-          if (!ctx) return;
+        playToneSequence(function (ctx) {
           const now = ctx.currentTime;
-
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = 'sawtooth';
@@ -358,8 +406,58 @@
           gain.connect(ctx.destination);
           osc.start(now);
           osc.stop(now + 0.35);
-        } catch (_) {}
+        });
       }
+
+      function resetToScannerHome() {
+        if (confirmTimer) {
+          clearInterval(confirmTimer);
+          confirmTimer = null;
+        }
+        confirmationModal.classList.add('hidden');
+        visitorPanel.classList.add('hidden');
+        assetPanel.classList.add('hidden');
+        checkoutForm.reset();
+        checkoutForm.classList.add('hidden');
+        returnBox.classList.add('hidden');
+        calibrationLockoutAlert.classList.add('hidden');
+        complianceChecks.forEach(function (cb) { cb.checked = false; });
+        clearSignaturePad();
+        activeAsset = null;
+        manualInput.value = '';
+        lastScannedCode = '';
+        lastScanAt = 0;
+        bannerEl.textContent = '';
+        bannerEl.className = 'banner hidden';
+      }
+
+      function showConfirmationAndAutoReset(badgeLabel, titleText, detailText) {
+        if (confirmTimer) {
+          clearInterval(confirmTimer);
+          confirmTimer = null;
+        }
+        confirmBadge.textContent = badgeLabel;
+        confirmTitle.textContent = titleText;
+        confirmDetail.textContent = detailText;
+
+        let remaining = 3;
+        confirmCountdown.textContent = 'Returning to scanner in ' + remaining + 's...';
+        confirmationModal.classList.remove('hidden');
+
+        confirmTimer = setInterval(function () {
+          remaining -= 1;
+          if (remaining <= 0) {
+            resetToScannerHome();
+          } else {
+            confirmCountdown.textContent = 'Returning to scanner in ' + remaining + 's...';
+          }
+        }, 1000);
+      }
+
+      scanNextBtn.addEventListener('click', function () {
+        unlockAudio();
+        resetToScannerHome();
+      });
 
       // Signature Pad (mouse & touch via Pointer Events)
       function setupSignatureStyle() {
@@ -594,9 +692,17 @@
           if (data.type === 'visitor') {
             assetPanel.classList.add('hidden');
             renderVisitorPanel(data.visitor);
-            if (data.action === 'CHECK_IN' || data.action === 'CHECK_OUT') {
+            if (data.action === 'CHECK_IN') {
               playSuccessBeep();
               showBanner('success', data.message);
+            } else if (data.action === 'CHECK_OUT') {
+              playSuccessBeep();
+              showBanner('success', data.message);
+              showConfirmationAndAutoReset(
+                'Checked Out',
+                'QR Verified — Checked Out Successfully',
+                data.visitor.name + ' (' + data.visitor.id + ') · ' + formatTimestamp(data.visitor.check_out_time || new Date().toISOString())
+              );
             } else {
               showBanner('info', data.message);
             }
@@ -621,11 +727,13 @@
 
       manualForm.addEventListener('submit', function (e) {
         e.preventDefault();
+        unlockAudio();
         handleScanCode(manualInput.value);
       });
 
       checkoutForm.addEventListener('submit', async function (e) {
         e.preventDefault();
+        unlockAudio();
         if (!activeAsset || activeAsset.calibration_status === 'Expired') return;
 
         confirmCheckoutBtn.disabled = true;
@@ -664,6 +772,11 @@
           playSuccessBeep();
           showBanner('success', data.message);
           renderAssetPanel(data.asset);
+          showConfirmationAndAutoReset(
+            'Checked Out',
+            'QR Verified — Asset Checked Out',
+            data.asset.name + ' (' + data.asset.id + ') · Holder: ' + (data.asset.current_holder || '-') + ' · ' + formatTimestamp(new Date().toISOString())
+          );
         } catch (err) {
           playErrorBuzzer();
           showBanner('danger', 'Network error: ' + err.message);
@@ -672,6 +785,7 @@
       });
 
       returnAssetBtn.addEventListener('click', async function () {
+        unlockAudio();
         if (!activeAsset) return;
         returnAssetBtn.disabled = true;
 
@@ -691,6 +805,11 @@
           playSuccessBeep();
           showBanner('success', data.message);
           renderAssetPanel(data.asset);
+          showConfirmationAndAutoReset(
+            'Returned',
+            'QR Verified — Asset Returned Successfully',
+            data.asset.name + ' (' + data.asset.id + ') · ' + formatTimestamp(new Date().toISOString())
+          );
         } catch (err) {
           playErrorBuzzer();
           showBanner('danger', 'Network error: ' + err.message);
@@ -711,6 +830,9 @@
             { facingMode: 'environment' },
             { fps: 10, qrbox: { width: 220, height: 220 } },
             function (decodedText) {
+              if (!confirmationModal.classList.contains('hidden')) {
+                return;
+              }
               const now = Date.now();
               if (decodedText === lastScannedCode && now - lastScanAt < 2500) {
                 return;
@@ -747,6 +869,7 @@
       }
 
       cameraToggleBtn.addEventListener('click', function () {
+        unlockAudio();
         if (cameraActive) {
           stopCamera();
         } else {
@@ -756,6 +879,7 @@
 
       pinForm.addEventListener('submit', async function (e) {
         e.preventDefault();
+        unlockAudio();
         pinSubmitBtn.disabled = true;
         pinError.classList.add('hidden');
         try {
