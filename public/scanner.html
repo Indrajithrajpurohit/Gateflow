@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GateFlow - Universal Scanner</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/kiosk" class="brand">
+        <span class="brand-mark"></span>
+        <span>GateFlow</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/kiosk" class="nav-link">Kiosk</a>
+        <a href="/visit" class="nav-link">Visitor</a>
+        <a href="/scanner" class="nav-link active">Scanner</a>
+        <a href="/admin" class="nav-link">Admin</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container-narrow">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Universal Scanner &amp; Compliance</h1>
+        <p class="page-subtitle">Scan visitor passes or lab assets to log movement and safety checks.</p>
+      </div>
+    </div>
+
+    <div id="result-banner" class="banner hidden"></div>
+
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Camera Scanner</h2>
+        <button id="camera-toggle-btn" type="button" class="btn btn-secondary btn-sm">Start Camera</button>
+      </div>
+
+      <div id="qr-reader" class="scanner-box">Camera standby. Tap Start Camera or use Manual ID Input below.</div>
+      <div class="scanner-controls">
+        <span id="camera-status" class="scanner-status">Ready</span>
+      </div>
+
+      <div class="divider"></div>
+
+      <form id="manual-form">
+        <label class="form-label" for="manual-input">Manual ID Input</label>
+        <div class="input-row">
+          <input
+            id="manual-input"
+            class="form-input mono"
+            type="text"
+            placeholder="VISITOR:VIS-7C82 or ASSET:AST-101"
+            autocomplete="off"
+            required
+          >
+          <button id="manual-submit-btn" type="submit" class="btn btn-primary">Submit</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Dynamic Action Panel for Asset Checkout / Return -->
+    <section id="asset-panel" class="card hidden">
+      <div class="card-header">
+        <div>
+          <div class="detail-item-label">Scanned Asset</div>
+          <h2 class="card-title" id="asset-name"></h2>
+        </div>
+        <span id="asset-status-badge" class="badge"></span>
+      </div>
+
+      <div class="detail-grid" style="margin-bottom: 16px;">
+        <div>
+          <div class="detail-item-label">Asset ID</div>
+          <div class="detail-item-value mono" id="asset-id"></div>
+        </div>
+        <div>
+          <div class="detail-item-label">Category</div>
+          <div class="detail-item-value" id="asset-category"></div>
+        </div>
+        <div>
+          <div class="detail-item-label">Compliance Gate</div>
+          <div class="detail-item-value" id="asset-compliance-label"></div>
+        </div>
+        <div>
+          <div class="detail-item-label">Current Holder</div>
+          <div class="detail-item-value" id="asset-holder-display"></div>
+        </div>
+      </div>
+
+      <!-- Checkout Form (when Available) -->
+      <form id="checkout-form" class="hidden">
+        <div class="form-group">
+          <label class="form-label" for="holder-input">Holder Name</label>
+          <input id="holder-input" class="form-input" type="text" required placeholder="Dr. Elena Rostova">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="destination-input">Destination</label>
+          <input id="destination-input" class="form-input" type="text" required placeholder="Cleanroom Bay 3">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="due-hours-input">Checkout Duration (Hours)</label>
+          <input id="due-hours-input" class="form-input mono" type="number" min="1" max="720" value="8" required>
+        </div>
+
+        <div id="compliance-box" class="checklist hidden">
+          <p class="checklist-title">Mandatory 3-Point Lab Compliance Checklist</p>
+          <label class="check-item">
+            <input type="checkbox" class="compliance-check" id="chk-ppe">
+            <span>PPE Verified (Safety glasses, lab coat, ESD/HV gear)</span>
+          </label>
+          <label class="check-item">
+            <input type="checkbox" class="compliance-check" id="chk-inspected">
+            <span>Equipment Inspected (Calibration seal &amp; cables intact)</span>
+          </label>
+          <label class="check-item">
+            <input type="checkbox" class="compliance-check" id="chk-supervisor">
+            <span>Supervisor Authorized (Lab lead approval confirmed)</span>
+          </label>
+        </div>
+
+        <button id="confirm-checkout-btn" type="submit" class="btn btn-primary btn-block">Confirm Asset Checkout</button>
+      </form>
+
+      <!-- Return Action (when Checked Out / In Transit) -->
+      <div id="return-box" class="hidden">
+        <div class="detail-grid" style="margin-bottom: 16px;">
+          <div>
+            <div class="detail-item-label">Destination</div>
+            <div class="detail-item-value" id="asset-destination-display"></div>
+          </div>
+          <div>
+            <div class="detail-item-label">Due Time</div>
+            <div class="detail-item-value mono" id="asset-due-display"></div>
+          </div>
+        </div>
+        <button id="return-asset-btn" type="button" class="btn btn-primary btn-block">Return Asset</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const bannerEl = document.getElementById('result-banner');
+      const cameraToggleBtn = document.getElementById('camera-toggle-btn');
+      const cameraStatusEl = document.getElementById('camera-status');
+      const qrReaderEl = document.getElementById('qr-reader');
+      const manualForm = document.getElementById('manual-form');
+      const manualInput = document.getElementById('manual-input');
+
+      const assetPanel = document.getElementById('asset-panel');
+      const checkoutForm = document.getElementById('checkout-form');
+      const complianceBox = document.getElementById('compliance-box');
+      const confirmCheckoutBtn = document.getElementById('confirm-checkout-btn');
+      const returnBox = document.getElementById('return-box');
+      const returnAssetBtn = document.getElementById('return-asset-btn');
+      const complianceChecks = Array.from(document.querySelectorAll('.compliance-check'));
+
+      let html5Qr = null;
+      let cameraActive = false;
+      let lastScannedCode = '';
+      let lastScanAt = 0;
+      let activeAsset = null;
+
+      function showBanner(type, message) {
+        bannerEl.textContent = message;
+        bannerEl.className = 'banner banner-' + type;
+      }
+
+      function formatTimestamp(iso) {
+        if (!iso) return '-';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return iso;
+        return d.toLocaleString();
+      }
+
+      function updateCheckoutButtonState() {
+        if (!activeAsset) return;
+        if (activeAsset.requires_compliance === 1) {
+          const allChecked = complianceChecks.every(function (cb) { return cb.checked; });
+          confirmCheckoutBtn.disabled = !allChecked;
+        } else {
+          confirmCheckoutBtn.disabled = false;
+        }
+      }
+
+      complianceChecks.forEach(function (cb) {
+        cb.addEventListener('change', updateCheckoutButtonState);
+      });
+
+      function renderAssetPanel(asset) {
+        activeAsset = asset;
+        document.getElementById('asset-name').textContent = asset.name;
+        document.getElementById('asset-id').textContent = asset.id;
+        document.getElementById('asset-category').textContent = asset.category;
+        document.getElementById('asset-compliance-label').textContent =
+          asset.requires_compliance === 1 ? 'Mandatory 3-Point Checklist' : 'Standard';
+        document.getElementById('asset-holder-display').textContent = asset.current_holder || '-';
+
+        const badge = document.getElementById('asset-status-badge');
+        if (asset.status === 'Available') {
+          badge.textContent = 'Available';
+          badge.className = 'badge badge-active';
+        } else if (asset.overdue) {
+          badge.textContent = asset.status + ' (Overdue)';
+          badge.className = 'badge badge-danger';
+        } else {
+          badge.textContent = asset.status;
+          badge.className = 'badge badge-pending';
+        }
+
+        if (asset.status === 'Available') {
+          checkoutForm.reset();
+          complianceChecks.forEach(function (cb) { cb.checked = false; });
+          if (asset.requires_compliance === 1) {
+            complianceBox.classList.remove('hidden');
+          } else {
+            complianceBox.classList.add('hidden');
+          }
+          checkoutForm.classList.remove('hidden');
+          returnBox.classList.add('hidden');
+          updateCheckoutButtonState();
+        } else {
+          document.getElementById('asset-destination-display').textContent = asset.destination || '-';
+          document.getElementById('asset-due-display').textContent = formatTimestamp(asset.due_time);
+          checkoutForm.classList.add('hidden');
+          returnBox.classList.remove('hidden');
+        }
+
+        assetPanel.classList.remove('hidden');
+      }
+
+      async function handleScanCode(rawCode) {
+        const code = String(rawCode || '').trim();
+        if (!code) return;
+
+        try {
+          const res = await fetch('/api/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            assetPanel.classList.add('hidden');
+            showBanner('danger', data.error || 'Scan lookup failed.');
+            return;
+          }
+
+          if (data.type === 'visitor') {
+            assetPanel.classList.add('hidden');
+            if (data.action === 'CHECK_IN' || data.action === 'CHECK_OUT') {
+              showBanner('success', data.message);
+            } else {
+              showBanner('info', data.message);
+            }
+            return;
+          }
+
+          if (data.type === 'asset') {
+            showBanner('info', 'Loaded asset ' + data.asset.id + ' (' + data.asset.status + ').');
+            renderAssetPanel(data.asset);
+          }
+        } catch (err) {
+          showBanner('danger', 'Network error: ' + err.message);
+        }
+      }
+
+      manualForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        handleScanCode(manualInput.value);
+      });
+
+      checkoutForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (!activeAsset) return;
+
+        confirmCheckoutBtn.disabled = true;
+        const payload = {
+          holder: document.getElementById('holder-input').value.trim(),
+          destination: document.getElementById('destination-input').value.trim(),
+          due_hours: Number(document.getElementById('due-hours-input').value || 8),
+          compliance: {
+            ppe_verified: document.getElementById('chk-ppe').checked,
+            equipment_inspected: document.getElementById('chk-inspected').checked,
+            supervisor_authorized: document.getElementById('chk-supervisor').checked
+          }
+        };
+
+        try {
+          const res = await fetch('/api/assets/' + encodeURIComponent(activeAsset.id) + '/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showBanner('danger', data.error || 'Checkout failed.');
+            updateCheckoutButtonState();
+            return;
+          }
+          showBanner('success', data.message);
+          renderAssetPanel(data.asset);
+        } catch (err) {
+          showBanner('danger', 'Network error: ' + err.message);
+          updateCheckoutButtonState();
+        }
+      });
+
+      returnAssetBtn.addEventListener('click', async function () {
+        if (!activeAsset) return;
+        returnAssetBtn.disabled = true;
+
+        try {
+          const res = await fetch('/api/assets/' + encodeURIComponent(activeAsset.id) + '/return', {
+            method: 'POST'
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showBanner('danger', data.error || 'Return failed.');
+            return;
+          }
+          showBanner('success', data.message);
+          renderAssetPanel(data.asset);
+        } catch (err) {
+          showBanner('danger', 'Network error: ' + err.message);
+        } finally {
+          returnAssetBtn.disabled = false;
+        }
+      });
+
+      async function startCamera() {
+        if (typeof Html5Qrcode === 'undefined') {
+          cameraStatusEl.textContent = 'Camera library unavailable; use Manual ID Input.';
+          return;
+        }
+        try {
+          qrReaderEl.textContent = '';
+          html5Qr = new Html5Qrcode('qr-reader');
+          await html5Qr.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: { width: 220, height: 220 } },
+            function (decodedText) {
+              const now = Date.now();
+              if (decodedText === lastScannedCode && now - lastScanAt < 2500) {
+                return;
+              }
+              lastScannedCode = decodedText;
+              lastScanAt = now;
+              manualInput.value = decodedText;
+              handleScanCode(decodedText);
+            },
+            function () {}
+          );
+          cameraActive = true;
+          cameraToggleBtn.textContent = 'Stop Camera';
+          cameraStatusEl.textContent = 'Camera active. Point at a GateFlow QR code.';
+        } catch (err) {
+          cameraActive = false;
+          cameraToggleBtn.textContent = 'Start Camera';
+          qrReaderEl.textContent = 'Camera unavailable (' + (err && err.message ? err.message : 'permission or HTTPS required') + '). Use Manual ID Input below.';
+          cameraStatusEl.textContent = 'Fallback mode: Manual ID Input active.';
+        }
+      }
+
+      async function stopCamera() {
+        if (html5Qr && cameraActive) {
+          try {
+            await html5Qr.stop();
+            html5Qr.clear();
+          } catch (_) {}
+        }
+        cameraActive = false;
+        cameraToggleBtn.textContent = 'Start Camera';
+        qrReaderEl.textContent = 'Camera stopped. Tap Start Camera or use Manual ID Input below.';
+        cameraStatusEl.textContent = 'Standby';
+      }
+
+      cameraToggleBtn.addEventListener('click', function () {
+        if (cameraActive) {
+          stopCamera();
+        } else {
+          startCamera();
+        }
+      });
+
+      // Attempt auto-start when supported
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        startCamera();
+      } else {
+        cameraStatusEl.textContent = 'Camera API requires HTTPS or localhost. Use Manual ID Input.';
+      }
+    })();
+  </script>
+</body>
+</html>

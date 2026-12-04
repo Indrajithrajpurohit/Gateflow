@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GateFlow - Visitor Pass</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/kiosk" class="brand">
+        <span class="brand-mark"></span>
+        <span>GateFlow</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/kiosk" class="nav-link">Kiosk</a>
+        <a href="/visit" class="nav-link active">Visitor</a>
+        <a href="/scanner" class="nav-link">Scanner</a>
+        <a href="/admin" class="nav-link">Admin</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container-narrow">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Visitor Registration</h1>
+        <p class="page-subtitle">Complete your details to generate a facility access pass.</p>
+      </div>
+    </div>
+
+    <div id="visit-error" class="banner banner-danger hidden"></div>
+
+    <section id="form-card" class="card">
+      <form id="visitor-form">
+        <div class="form-group">
+          <label class="form-label" for="name">Full Name</label>
+          <input class="form-input" id="name" name="name" type="text" required placeholder="Elena Rostova" autocomplete="name">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="phone">Phone Number</label>
+          <input class="form-input" id="phone" name="phone" type="tel" required placeholder="+1-555-0142" autocomplete="tel">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="host">Host Contact</label>
+          <input class="form-input" id="host" name="host" type="text" required placeholder="Dr. Marcus Chen">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="purpose">Purpose of Visit</label>
+          <input class="form-input" id="purpose" name="purpose" type="text" required placeholder="Optical Bench Calibration">
+        </div>
+        <button id="submit-btn" type="submit" class="btn btn-primary btn-block">Generate Digital Pass</button>
+      </form>
+    </section>
+
+    <section id="pass-card" class="card hidden">
+      <div class="pass-header">
+        <div>
+          <div class="detail-item-label">Digital Visitor Pass</div>
+          <div class="pass-id mono" id="pass-id"></div>
+        </div>
+        <span id="pass-status" class="badge badge-pending">Pending</span>
+      </div>
+
+      <div class="pass-qr-wrap">
+        <div class="qr-frame">
+          <img id="pass-qr" width="200" height="200" alt="Visitor pass QR code" style="display: block;">
+        </div>
+        <div class="pass-payload mono" id="pass-payload"></div>
+      </div>
+
+      <div class="detail-grid" style="margin-bottom: 18px;">
+        <div>
+          <div class="detail-item-label">Visitor</div>
+          <div class="detail-item-value" id="pass-name"></div>
+        </div>
+        <div>
+          <div class="detail-item-label">Phone</div>
+          <div class="detail-item-value mono" id="pass-phone"></div>
+        </div>
+        <div>
+          <div class="detail-item-label">Host</div>
+          <div class="detail-item-value" id="pass-host"></div>
+        </div>
+        <div>
+          <div class="detail-item-label">Purpose</div>
+          <div class="detail-item-value" id="pass-purpose"></div>
+        </div>
+      </div>
+
+      <div class="banner banner-info" style="margin-bottom: 14px;">
+        Present this QR code at the reception or lab scanner to check in and check out.
+      </div>
+
+      <button id="new-pass-btn" type="button" class="btn btn-secondary btn-block">Register Another Visitor</button>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const formCard = document.getElementById('form-card');
+      const passCard = document.getElementById('pass-card');
+      const form = document.getElementById('visitor-form');
+      const submitBtn = document.getElementById('submit-btn');
+      const errorBox = document.getElementById('visit-error');
+      const newPassBtn = document.getElementById('new-pass-btn');
+
+      function showError(msg) {
+        errorBox.textContent = msg;
+        errorBox.classList.remove('hidden');
+      }
+
+      function clearError() {
+        errorBox.textContent = '';
+        errorBox.classList.add('hidden');
+      }
+
+      function statusBadgeClass(status) {
+        if (status === 'Checked In') return 'badge badge-active';
+        if (status === 'Pending') return 'badge badge-pending';
+        return 'badge';
+      }
+
+      function renderPass(visitor) {
+        clearError();
+        const payload = 'VISITOR:' + visitor.id;
+
+        document.getElementById('pass-id').textContent = visitor.id;
+        document.getElementById('pass-payload').textContent = payload;
+        document.getElementById('pass-name').textContent = visitor.name;
+        document.getElementById('pass-phone').textContent = visitor.phone;
+        document.getElementById('pass-host').textContent = visitor.host;
+        document.getElementById('pass-purpose').textContent = visitor.purpose;
+
+        const statusEl = document.getElementById('pass-status');
+        statusEl.textContent = visitor.status;
+        statusEl.className = statusBadgeClass(visitor.status);
+
+        const qrImg = document.getElementById('pass-qr');
+        qrImg.onerror = function () {
+          showError('Could not generate QR code. Your ID is ' + payload);
+        };
+        qrImg.src = '/api/qr?text=' + encodeURIComponent(payload);
+
+        formCard.classList.add('hidden');
+        passCard.classList.remove('hidden');
+      }
+
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        clearError();
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Generating...';
+
+        const payload = {
+          name: form.name.value.trim(),
+          phone: form.phone.value.trim(),
+          host: form.host.value.trim(),
+          purpose: form.purpose.value.trim()
+        };
+
+        try {
+          const res = await fetch('/api/visitors', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || 'Failed to register visitor.');
+          }
+          sessionStorage.setItem('gateflow_visitor_id', data.id);
+          renderPass(data);
+        } catch (err) {
+          showError(err.message);
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Generate Digital Pass';
+        }
+      });
+
+      newPassBtn.addEventListener('click', function () {
+        sessionStorage.removeItem('gateflow_visitor_id');
+        form.reset();
+        passCard.classList.add('hidden');
+        formCard.classList.remove('hidden');
+        clearError();
+      });
+
+      // Restore pass if user refreshes the page
+      const savedId = new URLSearchParams(window.location.search).get('id') || sessionStorage.getItem('gateflow_visitor_id');
+      if (savedId) {
+        fetch('/api/visitors/' + encodeURIComponent(savedId))
+          .then(function (res) {
+            if (!res.ok) throw new Error('Not found');
+            return res.json();
+          })
+          .then(function (visitor) {
+            renderPass(visitor);
+          })
+          .catch(function () {
+            sessionStorage.removeItem('gateflow_visitor_id');
+          });
+      }
+    })();
+  </script>
+</body>
+</html>

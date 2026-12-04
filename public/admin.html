@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GateFlow - Admin Dashboard</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/kiosk" class="brand">
+        <span class="brand-mark"></span>
+        <span>GateFlow</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/kiosk" class="nav-link">Kiosk</a>
+        <a href="/visit" class="nav-link">Visitor</a>
+        <a href="/scanner" class="nav-link">Scanner</a>
+        <a href="/admin" class="nav-link active">Admin</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="page-header">
+      <div>
+        <h1 class="page-title">Operations Dashboard</h1>
+        <p class="page-subtitle">Live visitor occupancy, lab asset custody, and compliance audit trail.</p>
+      </div>
+      <div class="toolbar">
+        <span id="sync-status" class="poll-indicator mono">Syncing...</span>
+        <a href="/api/export.csv" class="btn btn-primary btn-sm">Export CSV</a>
+      </div>
+    </div>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Active Visitors</div>
+        <div id="kpi-visitors" class="kpi-value kpi-value-active">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Checked-Out Assets</div>
+        <div id="kpi-assets" class="kpi-value">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Overdue Items</div>
+        <div id="kpi-overdue" class="kpi-value kpi-value-danger">0</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Visitors</h2>
+        <span id="visitors-count" class="badge mono">0</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Phone</th>
+              <th>Host</th>
+              <th>Purpose</th>
+              <th>Status</th>
+              <th>Check In</th>
+              <th>Check Out</th>
+            </tr>
+          </thead>
+          <tbody id="visitors-tbody">
+            <tr><td colspan="8" class="empty-cell">Loading visitors...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Assets</h2>
+        <span id="assets-count" class="badge mono">0</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Asset Name</th>
+              <th>Category</th>
+              <th>Compliance</th>
+              <th>Status</th>
+              <th>Current Holder</th>
+              <th>Destination</th>
+              <th>Due Time</th>
+            </tr>
+          </thead>
+          <tbody id="assets-tbody">
+            <tr><td colspan="8" class="empty-cell">Loading assets...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Recent Audit Logs</h2>
+        <span id="logs-count" class="badge mono">0</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Log ID</th>
+              <th>Timestamp</th>
+              <th>Entity</th>
+              <th>Entity ID</th>
+              <th>Action</th>
+              <th>Compliance / Metadata</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody">
+            <tr><td colspan="6" class="empty-cell">Loading audit logs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const kpiVisitors = document.getElementById('kpi-visitors');
+      const kpiAssets = document.getElementById('kpi-assets');
+      const kpiOverdue = document.getElementById('kpi-overdue');
+      const syncStatus = document.getElementById('sync-status');
+
+      const visitorsTbody = document.getElementById('visitors-tbody');
+      const assetsTbody = document.getElementById('assets-tbody');
+      const logsTbody = document.getElementById('logs-tbody');
+
+      function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatTime(iso) {
+        if (!iso) return '-';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return escapeHtml(iso);
+        return d.toLocaleString(undefined, {
+          month: 'short',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        });
+      }
+
+      function visitorBadge(status) {
+        if (status === 'Checked In') return '<span class="badge badge-active">Checked In</span>';
+        if (status === 'Pending') return '<span class="badge badge-pending">Pending</span>';
+        return '<span class="badge">' + escapeHtml(status) + '</span>';
+      }
+
+      function assetBadge(asset) {
+        if (asset.overdue) {
+          return '<span class="badge badge-danger">' + escapeHtml(asset.status) + ' (Overdue)</span>';
+        }
+        if (asset.status === 'Available') {
+          return '<span class="badge badge-active">Available</span>';
+        }
+        return '<span class="badge badge-pending">' + escapeHtml(asset.status) + '</span>';
+      }
+
+      function formatComplianceMeta(jsonStr) {
+        if (!jsonStr) return '-';
+        try {
+          const obj = JSON.parse(jsonStr);
+          const parts = [];
+          if (obj.holder) parts.push('Holder: ' + obj.holder);
+          if (obj.destination) parts.push('Dest: ' + obj.destination);
+          if (obj.ppe_verified && obj.equipment_inspected && obj.supervisor_authorized) {
+            parts.push('Compliance: PPE + Inspected + Supervisor');
+          }
+          if (obj.returned_from_holder) parts.push('From: ' + obj.returned_from_holder);
+          return parts.length ? escapeHtml(parts.join(' | ')) : escapeHtml(jsonStr);
+        } catch (_) {
+          return escapeHtml(jsonStr);
+        }
+      }
+
+      function renderDashboard(data) {
+        kpiVisitors.textContent = data.kpis.activeVisitors;
+        kpiAssets.textContent = data.kpis.checkedOutAssets;
+        kpiOverdue.textContent = data.kpis.overdueItems;
+
+        document.getElementById('visitors-count').textContent = data.visitors.length;
+        document.getElementById('assets-count').textContent = data.assets.length;
+        document.getElementById('logs-count').textContent = data.auditLogs.length;
+
+        if (data.visitors.length === 0) {
+          visitorsTbody.innerHTML = '<tr><td colspan="8" class="empty-cell">No visitor records.</td></tr>';
+        } else {
+          visitorsTbody.innerHTML = data.visitors
+            .map(function (v) {
+              return (
+                '<tr>' +
+                '<td class="mono">' + escapeHtml(v.id) + '</td>' +
+                '<td><strong>' + escapeHtml(v.name) + '</strong></td>' +
+                '<td class="mono">' + escapeHtml(v.phone) + '</td>' +
+                '<td>' + escapeHtml(v.host) + '</td>' +
+                '<td>' + escapeHtml(v.purpose) + '</td>' +
+                '<td>' + visitorBadge(v.status) + '</td>' +
+                '<td class="mono">' + formatTime(v.check_in_time) + '</td>' +
+                '<td class="mono">' + formatTime(v.check_out_time) + '</td>' +
+                '</tr>'
+              );
+            })
+            .join('');
+        }
+
+        if (data.assets.length === 0) {
+          assetsTbody.innerHTML = '<tr><td colspan="8" class="empty-cell">No asset records.</td></tr>';
+        } else {
+          assetsTbody.innerHTML = data.assets
+            .map(function (a) {
+              const rowClass = a.overdue ? ' class="row-overdue"' : '';
+              const compLabel = a.requires_compliance === 1
+                ? '<span class="badge badge-primary">Required</span>'
+                : '<span class="badge">Standard</span>';
+              return (
+                '<tr' + rowClass + '>' +
+                '<td class="mono">' + escapeHtml(a.id) + '</td>' +
+                '<td><strong>' + escapeHtml(a.name) + '</strong></td>' +
+                '<td>' + escapeHtml(a.category) + '</td>' +
+                '<td>' + compLabel + '</td>' +
+                '<td>' + assetBadge(a) + '</td>' +
+                '<td>' + escapeHtml(a.current_holder || '-') + '</td>' +
+                '<td>' + escapeHtml(a.destination || '-') + '</td>' +
+                '<td class="mono">' + formatTime(a.due_time) + '</td>' +
+                '</tr>'
+              );
+            })
+            .join('');
+        }
+
+        if (data.auditLogs.length === 0) {
+          logsTbody.innerHTML = '<tr><td colspan="6" class="empty-cell">No audit logs recorded.</td></tr>';
+        } else {
+          logsTbody.innerHTML = data.auditLogs
+            .map(function (log) {
+              return (
+                '<tr>' +
+                '<td class="mono">#' + escapeHtml(log.id) + '</td>' +
+                '<td class="mono">' + formatTime(log.timestamp) + '</td>' +
+                '<td>' + escapeHtml(log.entity_type) + '</td>' +
+                '<td class="mono">' + escapeHtml(log.entity_id) + '</td>' +
+                '<td class="mono"><strong>' + escapeHtml(log.action) + '</strong></td>' +
+                '<td>' + formatComplianceMeta(log.compliance_json) + '</td>' +
+                '</tr>'
+              );
+            })
+            .join('');
+        }
+
+        syncStatus.textContent = 'Live · ' + formatTime(data.serverTime);
+      }
+
+      async function pollDashboard() {
+        try {
+          const res = await fetch('/api/dashboard', { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          renderDashboard(data);
+        } catch (err) {
+          syncStatus.textContent = 'Sync error';
+        }
+      }
+
+      pollDashboard();
+      setInterval(pollDashboard, 2000);
+    })();
+  </script>
+</body>
+</html>

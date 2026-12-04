@@ -1,0 +1,448 @@
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const QRCode = require('qrcode');
+const { db, initDb } = require('./db');
+
+const app = express();
+const PORT = 3000;
+const HOST = '0.0.0.0';
+
+initDb();
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Clean page routes
+app.get('/', (req, res) => {
+  res.redirect('/kiosk');
+});
+
+app.get('/kiosk', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'kiosk.html'));
+});
+
+app.get('/visit', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'visit.html'));
+});
+
+app.get('/scanner', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'scanner.html'));
+});
+
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+// Generate QR code PNG using QRCode.toDataURL()
+app.get('/api/qr', async (req, res) => {
+  const text = String(req.query.text || '').trim();
+  if (!text) {
+    return res.status(400).json({ error: 'Missing required "text" query parameter.' });
+  }
+
+  try {
+    const dataUrl = await QRCode.toDataURL(text, {
+      width: 260,
+      margin: 1,
+      color: {
+        dark: '#0F172A',
+        light: '#FFFFFF'
+      }
+    });
+    const base64 = dataUrl.split(',')[1];
+    const buffer = Buffer.from(base64, 'base64');
+    res.setHeader('Content-Type', 'image/png');
+    return res.send(buffer);
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to generate QR code.' });
+  }
+});
+
+function generateVisitorId() {
+  let id;
+  let exists;
+  do {
+    const code = crypto.randomBytes(2).toString('hex').toUpperCase();
+    id = `VIS-${code}`;
+    exists = db.prepare('SELECT 1 FROM visitors WHERE id = ?').get(id);
+  } while (exists);
+  return id;
+}
+
+function parseScanTarget(rawInput) {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return null;
+
+  const upper = trimmed.toUpperCase();
+  if (upper.startsWith('VISITOR:')) {
+    return { type: 'visitor', id: trimmed.slice(8).trim().toUpperCase() };
+  }
+  if (upper.startsWith('ASSET:')) {
+    return { type: 'asset', id: trimmed.slice(6).trim().toUpperCase() };
+  }
+  if (upper.startsWith('VIS-')) {
+    return { type: 'visitor', id: upper };
+  }
+  if (upper.startsWith('AST-')) {
+    return { type: 'asset', id: upper };
+  }
+
+  // Fallback lookup by ID across tables
+  const visitor = db.prepare('SELECT id FROM visitors WHERE UPPER(id) = ?').get(upper);
+  if (visitor) return { type: 'visitor', id: visitor.id };
+
+  const asset = db.prepare('SELECT id FROM assets WHERE UPPER(id) = ?').get(upper);
+  if (asset) return { type: 'asset', id: asset.id };
+
+  return { type: 'unknown', id: upper };
+}
+
+function isAssetOverdue(asset, nowMs = Date.now()) {
+  if (!asset || asset.status === 'Available' || !asset.due_time) return false;
+  const dueMs = Date.parse(asset.due_time);
+  return Number.isFinite(dueMs) && dueMs < nowMs;
+}
+
+// Create new visitor pass (Pending)
+app.post('/api/visitors', (req, res) => {
+  const { name, phone, host, purpose } = req.body || {};
+
+  if (!name || !phone || !host || !purpose) {
+    return res.status(400).json({ error: 'All fields (name, phone, host, purpose) are required.' });
+  }
+
+  const id = generateVisitorId();
+  const stmt = db.prepare(`
+    INSERT INTO visitors (id, name, phone, host, purpose, status, check_in_time, check_out_time)
+    VALUES (?, ?, ?, ?, ?, 'Pending', NULL, NULL)
+  `);
+
+  stmt.run(id, name.trim(), phone.trim(), host.trim(), purpose.trim());
+  const visitor = db.prepare('SELECT * FROM visitors WHERE id = ?').get(id);
+  return res.status(201).json(visitor);
+});
+
+// Lookup single visitor
+app.get('/api/visitors/:id', (req, res) => {
+  const visitor = db.prepare('SELECT * FROM visitors WHERE UPPER(id) = ?').get(req.params.id.toUpperCase());
+  if (!visitor) {
+    return res.status(404).json({ error: 'Visitor not found.' });
+  }
+  return res.json(visitor);
+});
+
+// Universal scan lookup & visitor toggle
+app.post('/api/scan', (req, res) => {
+  const target = parseScanTarget(req.body?.code);
+  if (!target || !target.id) {
+    return res.status(400).json({ error: 'Invalid or empty scan code.' });
+  }
+
+  if (target.type === 'visitor') {
+    const visitor = db.prepare('SELECT * FROM visitors WHERE UPPER(id) = ?').get(target.id);
+    if (!visitor) {
+      return res.status(404).json({ error: `Visitor ${target.id} not found.` });
+    }
+
+    const now = new Date().toISOString();
+
+    if (visitor.status === 'Pending') {
+      const tx = db.transaction(() => {
+        db.prepare(`
+          UPDATE visitors
+          SET status = 'Checked In', check_in_time = ?
+          WHERE id = ?
+        `).run(now, visitor.id);
+
+        db.prepare(`
+          INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json)
+          VALUES (?, 'visitor', ?, 'CHECK_IN', NULL)
+        `).run(now, visitor.id);
+      });
+      tx();
+
+      const updated = db.prepare('SELECT * FROM visitors WHERE id = ?').get(visitor.id);
+      return res.json({
+        type: 'visitor',
+        action: 'CHECK_IN',
+        message: `${updated.name} (${updated.id}) checked in.`,
+        visitor: updated
+      });
+    }
+
+    if (visitor.status === 'Checked In') {
+      const tx = db.transaction(() => {
+        db.prepare(`
+          UPDATE visitors
+          SET status = 'Checked Out', check_out_time = ?
+          WHERE id = ?
+        `).run(now, visitor.id);
+
+        db.prepare(`
+          INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json)
+          VALUES (?, 'visitor', ?, 'CHECK_OUT', NULL)
+        `).run(now, visitor.id);
+      });
+      tx();
+
+      const updated = db.prepare('SELECT * FROM visitors WHERE id = ?').get(visitor.id);
+      return res.json({
+        type: 'visitor',
+        action: 'CHECK_OUT',
+        message: `${updated.name} (${updated.id}) checked out.`,
+        visitor: updated
+      });
+    }
+
+    return res.json({
+      type: 'visitor',
+      action: 'ALREADY_CHECKED_OUT',
+      message: `${visitor.name} (${visitor.id}) is already checked out.`,
+      visitor
+    });
+  }
+
+  if (target.type === 'asset') {
+    const asset = db.prepare('SELECT * FROM assets WHERE UPPER(id) = ?').get(target.id);
+    if (!asset) {
+      return res.status(404).json({ error: `Asset ${target.id} not found.` });
+    }
+    return res.json({
+      type: 'asset',
+      action: 'LOOKUP',
+      asset: {
+        ...asset,
+        overdue: isAssetOverdue(asset)
+      }
+    });
+  }
+
+  return res.status(404).json({ error: `Unrecognized QR or ID: ${target.id}` });
+});
+
+// Asset checkout
+app.post('/api/assets/:id/checkout', (req, res) => {
+  const assetId = req.params.id.toUpperCase();
+  const asset = db.prepare('SELECT * FROM assets WHERE UPPER(id) = ?').get(assetId);
+
+  if (!asset) {
+    return res.status(404).json({ error: `Asset ${assetId} not found.` });
+  }
+  if (asset.status !== 'Available') {
+    return res.status(409).json({ error: `Asset ${asset.id} is currently ${asset.status}.` });
+  }
+
+  const { holder, destination, due_hours, compliance } = req.body || {};
+  if (!holder || !destination) {
+    return res.status(400).json({ error: 'Holder name and destination are required.' });
+  }
+
+  if (asset.requires_compliance === 1) {
+    if (
+      !compliance ||
+      compliance.ppe_verified !== true ||
+      compliance.equipment_inspected !== true ||
+      compliance.supervisor_authorized !== true
+    ) {
+      return res.status(400).json({
+        error: 'All 3 Lab Compliance Checklist items must be verified before checkout.'
+      });
+    }
+  }
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const hours = Number(due_hours) > 0 ? Number(due_hours) : 8;
+  const dueIso = new Date(now.getTime() + hours * 60 * 60 * 1000).toISOString();
+
+  const auditPayload = {
+    holder: holder.trim(),
+    destination: destination.trim(),
+    due_time: dueIso,
+    ...(asset.requires_compliance === 1
+      ? {
+          ppe_verified: true,
+          equipment_inspected: true,
+          supervisor_authorized: true
+        }
+      : {})
+  };
+
+  const tx = db.transaction(() => {
+    db.prepare(`
+      UPDATE assets
+      SET status = 'Checked Out', current_holder = ?, destination = ?, due_time = ?
+      WHERE id = ?
+    `).run(holder.trim(), destination.trim(), dueIso, asset.id);
+
+    db.prepare(`
+      INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json)
+      VALUES (?, 'asset', ?, 'CHECK_OUT', ?)
+    `).run(nowIso, asset.id, JSON.stringify(auditPayload));
+  });
+  tx();
+
+  const updated = db.prepare('SELECT * FROM assets WHERE id = ?').get(asset.id);
+  return res.json({
+    message: `${updated.name} (${updated.id}) checked out to ${updated.current_holder}.`,
+    asset: {
+      ...updated,
+      overdue: false
+    }
+  });
+});
+
+// Asset return
+app.post('/api/assets/:id/return', (req, res) => {
+  const assetId = req.params.id.toUpperCase();
+  const asset = db.prepare('SELECT * FROM assets WHERE UPPER(id) = ?').get(assetId);
+
+  if (!asset) {
+    return res.status(404).json({ error: `Asset ${assetId} not found.` });
+  }
+  if (asset.status === 'Available') {
+    return res.status(409).json({ error: `Asset ${asset.id} is already Available.` });
+  }
+
+  const nowIso = new Date().toISOString();
+  const previousHolder = asset.current_holder;
+  const previousDestination = asset.destination;
+
+  const tx = db.transaction(() => {
+    db.prepare(`
+      UPDATE assets
+      SET status = 'Available', current_holder = NULL, destination = NULL, due_time = NULL
+      WHERE id = ?
+    `).run(asset.id);
+
+    db.prepare(`
+      INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json)
+      VALUES (?, 'asset', ?, 'RETURN', ?)
+    `).run(
+      nowIso,
+      asset.id,
+      JSON.stringify({
+        returned_from_holder: previousHolder,
+        returned_from_destination: previousDestination
+      })
+    );
+  });
+  tx();
+
+  const updated = db.prepare('SELECT * FROM assets WHERE id = ?').get(asset.id);
+  return res.json({
+    message: `${updated.name} (${updated.id}) returned and marked Available.`,
+    asset: {
+      ...updated,
+      overdue: false
+    }
+  });
+});
+
+// Live dashboard state
+app.get('/api/dashboard', (req, res) => {
+  const nowMs = Date.now();
+  const visitors = db.prepare(`
+    SELECT * FROM visitors
+    ORDER BY
+      CASE status WHEN 'Checked In' THEN 1 WHEN 'Pending' THEN 2 ELSE 3 END,
+      COALESCE(check_in_time, '') DESC,
+      id DESC
+  `).all();
+
+  const rawAssets = db.prepare('SELECT * FROM assets ORDER BY id ASC').all();
+  const assets = rawAssets.map((a) => ({
+    ...a,
+    overdue: isAssetOverdue(a, nowMs)
+  }));
+
+  const auditLogs = db.prepare(`
+    SELECT * FROM audit_logs
+    ORDER BY id DESC
+    LIMIT 50
+  `).all();
+
+  const activeVisitors = visitors.filter((v) => v.status === 'Checked In').length;
+  const checkedOutAssets = assets.filter((a) => a.status !== 'Available').length;
+  const overdueItems = assets.filter((a) => a.overdue).length;
+
+  return res.json({
+    kpis: {
+      activeVisitors,
+      checkedOutAssets,
+      overdueItems
+    },
+    visitors,
+    assets,
+    auditLogs,
+    serverTime: new Date(nowMs).toISOString()
+  });
+});
+
+// CSV export of audit logs + active status
+function csvCell(value) {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+app.get('/api/export.csv', (req, res) => {
+  const nowMs = Date.now();
+  const visitors = db.prepare('SELECT * FROM visitors ORDER BY id ASC').all();
+  const assets = db.prepare('SELECT * FROM assets ORDER BY id ASC').all();
+  const auditLogs = db.prepare('SELECT * FROM audit_logs ORDER BY id DESC').all();
+
+  const lines = [];
+  lines.push(['section', 'id_or_log_id', 'timestamp_or_due', 'entity_type', 'name_or_entity_id', 'status_or_action', 'details'].join(','));
+
+  for (const v of visitors) {
+    lines.push([
+      'ACTIVE_VISITOR_STATUS',
+      csvCell(v.id),
+      csvCell(v.check_in_time || ''),
+      'visitor',
+      csvCell(v.name),
+      csvCell(v.status),
+      csvCell(`Host: ${v.host} | Purpose: ${v.purpose} | Phone: ${v.phone} | CheckOut: ${v.check_out_time || '-'}`)
+    ].join(','));
+  }
+
+  for (const a of assets) {
+    const overdue = isAssetOverdue(a, nowMs);
+    const statusLabel = overdue ? `${a.status} (OVERDUE)` : a.status;
+    lines.push([
+      'ACTIVE_ASSET_STATUS',
+      csvCell(a.id),
+      csvCell(a.due_time || ''),
+      'asset',
+      csvCell(a.name),
+      csvCell(statusLabel),
+      csvCell(`Category: ${a.category} | ComplianceReq: ${a.requires_compliance} | Holder: ${a.current_holder || '-'} | Dest: ${a.destination || '-'}`)
+    ].join(','));
+  }
+
+  for (const log of auditLogs) {
+    lines.push([
+      'AUDIT_LOG',
+      csvCell(log.id),
+      csvCell(log.timestamp),
+      csvCell(log.entity_type),
+      csvCell(log.entity_id),
+      csvCell(log.action),
+      csvCell(log.compliance_json || '')
+    ].join(','));
+  }
+
+  const filename = `gateflow-export-${new Date().toISOString().slice(0, 10)}.csv`;
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(lines.join('\r\n'));
+});
+
+app.listen(PORT, HOST, () => {
+  console.log(`GateFlow server running at http://${HOST}:${PORT}`);
+});

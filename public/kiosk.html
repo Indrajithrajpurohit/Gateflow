@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GateFlow - Reception Kiosk</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="/kiosk" class="brand">
+        <span class="brand-mark"></span>
+        <span>GateFlow</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/kiosk" class="nav-link active">Kiosk</a>
+        <a href="/visit" class="nav-link">Visitor</a>
+        <a href="/scanner" class="nav-link">Scanner</a>
+        <a href="/admin" class="nav-link">Admin</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="kiosk-stage">
+    <section class="kiosk-card">
+      <div class="kiosk-label">Reception Check-In</div>
+      <h1 class="kiosk-title">Visitor Self-Registration</h1>
+      <p class="kiosk-desc">Scan this QR code with your mobile device to open the registration form and receive your digital pass.</p>
+
+      <div class="qr-frame">
+        <img id="kiosk-qr" width="260" height="260" alt="Visitor registration QR code" style="display: block;">
+      </div>
+      <div id="kiosk-error" class="banner banner-danger hidden" style="margin-top: 16px;"></div>
+
+      <div class="kiosk-url mono" id="visit-url"></div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const visitUrl = window.location.origin + '/visit';
+      const urlEl = document.getElementById('visit-url');
+      const qrImg = document.getElementById('kiosk-qr');
+      const errorEl = document.getElementById('kiosk-error');
+
+      urlEl.textContent = visitUrl;
+
+      qrImg.onerror = function () {
+        errorEl.textContent = 'Unable to render QR code. Direct link: ' + visitUrl;
+        errorEl.classList.remove('hidden');
+      };
+      qrImg.src = '/api/qr?text=' + encodeURIComponent(visitUrl);
+    })();
+  </script>
+</body>
+</html>
