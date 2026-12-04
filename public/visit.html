@@ -6,12 +6,26 @@
   <title>GateFlow - Visitor Pass</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
+<body class="page-visit">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <span class="brand-mark"></span>
-        <span>GateFlow</span>
+        <svg class="brand-svg" width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="gf-shield-visit-nav" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#3B82F6"/>
+              <stop offset="100%" stop-color="#1D4ED8"/>
+            </linearGradient>
+          </defs>
+          <path d="M14 2L24 6V13.5C24 19.6 19.7 24.4 14 26C8.3 24.4 4 19.6 4 13.5V6L14 2Z" fill="url(#gf-shield-visit-nav)" stroke="#60A5FA" stroke-opacity="0.55" stroke-width="1"/>
+          <rect x="8.5" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+          <rect x="17.1" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+          <rect x="8.5" y="12.8" width="11" height="2.4" rx="1" fill="#FFFFFF"/>
+        </svg>
+        <div class="brand-stack">
+          <span class="brand-name">GateFlow</span>
+          <span class="brand-sub">Access &amp; Lab Compliance</span>
+        </div>
       </div>
     </div>
   </header>
@@ -67,7 +81,21 @@
         <div class="pass-header-left">
           <img id="pass-avatar" class="pass-avatar hidden" alt="Visitor photo">
           <div>
-            <div class="detail-item-label">Digital Visitor Pass</div>
+            <div class="pass-header-brand">
+              <svg width="14" height="14" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <defs>
+                  <linearGradient id="gf-shield-visit-pass" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#60A5FA"/>
+                    <stop offset="100%" stop-color="#2563EB"/>
+                  </linearGradient>
+                </defs>
+                <path d="M14 2L24 6V13.5C24 19.6 19.7 24.4 14 26C8.3 24.4 4 19.6 4 13.5V6L14 2Z" fill="url(#gf-shield-visit-pass)"/>
+                <rect x="8.5" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+                <rect x="17.1" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+                <rect x="8.5" y="12.8" width="11" height="2.4" rx="1" fill="#FFFFFF"/>
+              </svg>
+              <span class="detail-item-label">GateFlow Security ID</span>
+            </div>
             <div class="pass-id mono" id="pass-id"></div>
           </div>
         </div>
@@ -283,6 +311,7 @@
 
         if (visitor.status === 'Checked Out') {
           livePassBar.classList.add('hidden');
+          passCard.classList.remove('pass-live-active');
           revokedBanner.classList.add('hidden');
           passInfoBanner.classList.add('hidden');
           checkoutBanner.textContent = 'Checked Out — Thank you for visiting';
@@ -292,6 +321,7 @@
           stopStatusPolling();
         } else if (visitor.status === 'Revoked') {
           livePassBar.classList.add('hidden');
+          passCard.classList.remove('pass-live-active');
           checkoutBanner.classList.add('hidden');
           passInfoBanner.classList.add('hidden');
           revokedBanner.textContent = 'This visitor pass has been revoked by facility security.';
@@ -301,6 +331,7 @@
           stopStatusPolling();
         } else if (visitor.status === 'Watchlist Blocked') {
           livePassBar.classList.add('hidden');
+          passCard.classList.remove('pass-live-active');
           checkoutBanner.classList.add('hidden');
           passInfoBanner.classList.add('hidden');
           revokedBanner.textContent = visitor.security_notice || 'Security Notice: Registration flagged on facility watchlist. Security verification required at reception.';
@@ -313,6 +344,7 @@
           checkoutBanner.classList.add('hidden');
           passInfoBanner.classList.remove('hidden');
           livePassBar.classList.remove('hidden');
+          passCard.classList.add('pass-live-active');
           newPassBtn.textContent = 'Register Another Visitor';
           startLiveClock();
           if (!isRefresh) {

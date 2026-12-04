@@ -6,60 +6,124 @@
   <title>GateFlow - Reception Kiosk</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
-<body>
-  <header class="topbar">
-    <div class="topbar-inner">
+<body class="page-kiosk">
+  <div class="kiosk-split">
+    <aside class="kiosk-showcase">
       <div class="brand">
-        <span class="brand-mark"></span>
-        <span>GateFlow</span>
+        <svg class="brand-svg" width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="gf-shield-kiosk-nav" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#3B82F6"/>
+              <stop offset="100%" stop-color="#1D4ED8"/>
+            </linearGradient>
+          </defs>
+          <path d="M14 2L24 6V13.5C24 19.6 19.7 24.4 14 26C8.3 24.4 4 19.6 4 13.5V6L14 2Z" fill="url(#gf-shield-kiosk-nav)" stroke="#60A5FA" stroke-opacity="0.55" stroke-width="1"/>
+          <rect x="8.5" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+          <rect x="17.1" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+          <rect x="8.5" y="12.8" width="11" height="2.4" rx="1" fill="#FFFFFF"/>
+        </svg>
+        <div class="brand-stack">
+          <span class="brand-name">GateFlow</span>
+          <span class="brand-sub">Access &amp; Lab Compliance</span>
+        </div>
       </div>
-    </div>
-  </header>
 
-  <main class="kiosk-stage">
-    <section id="role-selector" class="kiosk-card kiosk-card-wide">
-      <div class="kiosk-label">Facility Access Terminal</div>
-      <h1 class="kiosk-title">Select Access Mode</h1>
-      <p class="kiosk-desc">Choose your role to generate the mobile QR endpoint.</p>
-
-      <div class="role-grid">
-        <button id="select-visitor-btn" type="button" class="role-card">
-          <div>
-            <div class="role-card-label">Self-Service</div>
-            <h2 class="role-card-title">Visitor Check-In</h2>
-            <p class="role-card-desc">Register visit details and receive a live digital facility pass.</p>
-          </div>
-          <span class="role-card-cta role-card-cta-primary">Visitor Check-In</span>
-        </button>
-
-        <button id="select-scanner-btn" type="button" class="role-card">
-          <div>
-            <div class="role-card-label">Security Terminal</div>
-            <h2 class="role-card-title">Security Scanner</h2>
-            <p class="role-card-desc">Verify visitor passes, lab asset calibration, and safety sign-off.</p>
-          </div>
-          <span class="role-card-cta role-card-cta-secondary">Security Scanner</span>
-        </button>
+      <div class="kiosk-showcase-body">
+        <div class="kiosk-showcase-emblem">
+          <svg width="56" height="56" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="gf-shield-kiosk-hero" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#60A5FA"/>
+                <stop offset="50%" stop-color="#3B82F6"/>
+                <stop offset="100%" stop-color="#1D4ED8"/>
+              </linearGradient>
+            </defs>
+            <path d="M14 2L24 6V13.5C24 19.6 19.7 24.4 14 26C8.3 24.4 4 19.6 4 13.5V6L14 2Z" fill="url(#gf-shield-kiosk-hero)" stroke="#93C5FD" stroke-opacity="0.6" stroke-width="0.9"/>
+            <rect x="8.5" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+            <rect x="17.1" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+            <rect x="8.5" y="12.8" width="11" height="2.4" rx="1" fill="#FFFFFF"/>
+          </svg>
+        </div>
+        <h1 class="kiosk-showcase-title">Campus Access &amp; Lab Compliance</h1>
+        <p class="kiosk-showcase-sub">Zero-friction visitor badging, instrument calibration lockouts, and signed custody audits on your local mesh.</p>
+        <div class="kiosk-status-pills">
+          <span class="kiosk-status-pill"><span class="kiosk-status-pill-dot"></span><span>Zero-App QR Entry</span></span>
+          <span class="kiosk-status-pill"><span class="kiosk-status-pill-dot"></span><span>Calibration Lockout</span></span>
+          <span class="kiosk-status-pill"><span class="kiosk-status-pill-dot emerald"></span><span>Local Mesh Active</span></span>
+        </div>
       </div>
-    </section>
 
-    <section id="qr-view" class="kiosk-card hidden">
-      <div id="qr-role-label" class="kiosk-label"></div>
-      <h1 id="qr-role-title" class="kiosk-title"></h1>
-      <p id="qr-role-desc" class="kiosk-desc"></p>
-
-      <div class="qr-frame">
-        <img id="kiosk-qr" width="260" height="260" alt="Endpoint QR code" style="display: block;">
+      <div class="kiosk-showcase-footer mono">
+        GATEFLOW TERMINAL &middot; LOCAL MESH ENDPOINT
       </div>
-      <div id="kiosk-error" class="banner banner-danger hidden" style="margin-top: 16px;"></div>
+    </aside>
 
-      <div class="kiosk-url mono" id="target-url"></div>
+    <main class="kiosk-interactive">
+      <section id="role-selector" class="kiosk-card kiosk-card-wide">
+        <div class="kiosk-label">Facility Access Terminal</div>
+        <h2 class="kiosk-title">Select Access Mode</h2>
+        <p class="kiosk-desc">Choose your role to generate the mobile QR endpoint.</p>
 
-      <div class="kiosk-actions">
-        <button id="back-btn" type="button" class="btn btn-secondary btn-block">Back</button>
-      </div>
-    </section>
-  </main>
+        <div class="role-grid">
+          <button id="select-visitor-btn" type="button" class="role-card">
+            <div>
+              <div class="role-card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="16" rx="2.5"/>
+                  <circle cx="9" cy="11" r="2.2"/>
+                  <path d="M5.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4"/>
+                  <line x1="15" y1="10" x2="18.5" y2="10"/>
+                  <line x1="15" y1="13.5" x2="18.5" y2="13.5"/>
+                </svg>
+              </div>
+              <div class="role-card-label">Self-Service</div>
+              <h3 class="role-card-title">Visitor Check-In</h3>
+              <p class="role-card-desc">Register visit details and receive a live digital facility pass.</p>
+            </div>
+            <span class="role-card-cta role-card-cta-primary">Visitor Check-In</span>
+          </button>
+
+          <button id="select-scanner-btn" type="button" class="role-card">
+            <div>
+              <div class="role-card-icon" aria-hidden="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8"/>
+                  <path d="M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8"/>
+                  <path d="M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16"/>
+                  <path d="M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/>
+                  <rect x="8" y="8" width="3" height="3" rx="0.5"/>
+                  <rect x="13" y="8" width="3" height="3" rx="0.5"/>
+                  <rect x="8" y="13" width="3" height="3" rx="0.5"/>
+                  <path d="M13 13h3v3h-3z"/>
+                </svg>
+              </div>
+              <div class="role-card-label">Security Terminal</div>
+              <h3 class="role-card-title">Security Scanner</h3>
+              <p class="role-card-desc">Verify visitor passes, lab asset calibration, and safety sign-off.</p>
+            </div>
+            <span class="role-card-cta role-card-cta-secondary">Security Scanner</span>
+          </button>
+        </div>
+      </section>
+
+      <section id="qr-view" class="kiosk-card hidden">
+        <div id="qr-role-label" class="kiosk-label"></div>
+        <h2 id="qr-role-title" class="kiosk-title"></h2>
+        <p id="qr-role-desc" class="kiosk-desc"></p>
+
+        <div class="qr-frame">
+          <img id="kiosk-qr" width="260" height="260" alt="Endpoint QR code" style="display: block;">
+        </div>
+        <div id="kiosk-error" class="banner banner-danger hidden" style="margin-top: 16px;"></div>
+
+        <div class="kiosk-url mono" id="target-url"></div>
+
+        <div class="kiosk-actions">
+          <button id="back-btn" type="button" class="btn btn-secondary btn-block">Back</button>
+        </div>
+      </section>
+    </main>
+  </div>
 
   <script>
     (function () {

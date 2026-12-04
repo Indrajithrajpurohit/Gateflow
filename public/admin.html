@@ -8,10 +8,12 @@
   <script>
     (function () {
       try {
-        if (localStorage.getItem('gateflow_theme') === 'dark') {
+        if (localStorage.getItem('gateflow_theme') !== 'light') {
           document.documentElement.setAttribute('data-theme', 'dark');
         }
-      } catch (_) {}
+      } catch (_) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
     })();
   </script>
 </head>
@@ -21,30 +23,82 @@
     <aside class="admin-sidebar">
       <div class="admin-sidebar-header">
         <a href="/kiosk" class="brand">
-          <span class="brand-mark"></span>
-          <span>GateFlow</span>
+          <svg class="brand-svg" width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="gf-shield-admin-nav" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#3B82F6"/>
+                <stop offset="100%" stop-color="#1D4ED8"/>
+              </linearGradient>
+            </defs>
+            <path d="M14 2L24 6V13.5C24 19.6 19.7 24.4 14 26C8.3 24.4 4 19.6 4 13.5V6L14 2Z" fill="url(#gf-shield-admin-nav)" stroke="#60A5FA" stroke-opacity="0.55" stroke-width="1"/>
+            <rect x="8.5" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+            <rect x="17.1" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+            <rect x="8.5" y="12.8" width="11" height="2.4" rx="1" fill="#FFFFFF"/>
+          </svg>
+          <div class="brand-stack">
+            <span class="brand-name">GateFlow</span>
+            <span class="brand-sub" style="font-size: 9px;">Lab Compliance</span>
+          </div>
         </a>
         <span class="admin-sidebar-tag">Admin</span>
       </div>
 
       <nav class="admin-nav" aria-label="Admin sections">
         <button type="button" class="admin-nav-btn active" data-tab="overview">
-          <span>Overview</span>
+          <span class="admin-nav-label">
+            <svg class="admin-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+              <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+            </svg>
+            <span>Overview</span>
+          </span>
         </button>
         <button type="button" class="admin-nav-btn" data-tab="visitors">
-          <span>Visitors</span>
+          <span class="admin-nav-label">
+            <svg class="admin-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+            <span>Visitors</span>
+          </span>
           <span id="nav-visitors-count" class="admin-nav-count mono">0</span>
         </button>
         <button type="button" class="admin-nav-btn" data-tab="assets">
-          <span>Assets &amp; Lab</span>
+          <span class="admin-nav-label">
+            <svg class="admin-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+              <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+              <line x1="12" y1="22.08" x2="12" y2="12"/>
+            </svg>
+            <span>Assets &amp; Lab</span>
+          </span>
           <span id="nav-assets-count" class="admin-nav-count mono">0</span>
         </button>
         <button type="button" class="admin-nav-btn" data-tab="watchlist">
-          <span>Watchlist</span>
+          <span class="admin-nav-label">
+            <svg class="admin-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+            <span>Watchlist</span>
+          </span>
           <span id="nav-watchlist-count" class="admin-nav-count mono">0</span>
         </button>
         <button type="button" class="admin-nav-btn" data-tab="logs">
-          <span>Audit Logs</span>
+          <span class="admin-nav-label">
+            <svg class="admin-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="8" y1="13" x2="16" y2="13"/>
+              <line x1="8" y1="17" x2="13" y2="17"/>
+            </svg>
+            <span>Audit Logs</span>
+          </span>
           <span id="nav-logs-count" class="admin-nav-count mono">0</span>
         </button>
       </nav>
@@ -80,21 +134,78 @@
 
         <!-- TAB: OVERVIEW -->
         <section id="tab-overview" class="tab-panel">
+          <div class="command-banner">
+            <div class="command-banner-left">
+              <svg class="brand-svg" width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <defs>
+                  <linearGradient id="gf-shield-admin-banner" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#60A5FA"/>
+                    <stop offset="100%" stop-color="#2563EB"/>
+                  </linearGradient>
+                </defs>
+                <path d="M14 2L24 6V13.5C24 19.6 19.7 24.4 14 26C8.3 24.4 4 19.6 4 13.5V6L14 2Z" fill="url(#gf-shield-admin-banner)" stroke="#93C5FD" stroke-opacity="0.6" stroke-width="1"/>
+                <rect x="8.5" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+                <rect x="17.1" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+                <rect x="8.5" y="12.8" width="11" height="2.4" rx="1" fill="#FFFFFF"/>
+              </svg>
+              <div>
+                <h2 class="command-banner-title">Enterprise Security &amp; Compliance Command</h2>
+                <p class="command-banner-sub">Real-time visitor occupancy, calibration enforcement, and hardware custody ledger</p>
+              </div>
+            </div>
+            <span class="command-banner-tag mono"><span class="mesh-signal-dot" aria-hidden="true"></span><span>Local-Host Telemetry</span></span>
+          </div>
+
           <div class="kpi-grid-4">
-            <div class="kpi-card">
-              <div class="kpi-label">Active Visitors</div>
+            <div class="kpi-card kpi-card-emerald">
+              <div class="kpi-head">
+                <span class="kpi-label">Active Visitors</span>
+                <span class="kpi-icon-badge" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <polyline points="16 11 18 13 22 9"/>
+                  </svg>
+                </span>
+              </div>
               <div id="kpi-visitors" class="kpi-value kpi-value-active">0</div>
             </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Checked-Out Assets</div>
+            <div class="kpi-card kpi-card-sapphire">
+              <div class="kpi-head">
+                <span class="kpi-label">Checked-Out Assets</span>
+                <span class="kpi-icon-badge" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                    <line x1="12" y1="22.08" x2="12" y2="12"/>
+                  </svg>
+                </span>
+              </div>
               <div id="kpi-assets" class="kpi-value kpi-value-primary">0</div>
             </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Overdue Items</div>
+            <div class="kpi-card kpi-card-crimson">
+              <div class="kpi-head">
+                <span class="kpi-label">Overdue Items</span>
+                <span class="kpi-icon-badge" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="10"/>
+                    <polyline points="12 6 12 12 16 14"/>
+                  </svg>
+                </span>
+              </div>
               <div id="kpi-overdue" class="kpi-value kpi-value-danger">0</div>
             </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Watchlist Entries</div>
+            <div class="kpi-card kpi-card-amber">
+              <div class="kpi-head">
+                <span class="kpi-label">Watchlist Entries</span>
+                <span class="kpi-icon-badge" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                    <line x1="12" y1="9" x2="12" y2="13"/>
+                    <line x1="12" y1="17" x2="12.01" y2="17"/>
+                  </svg>
+                </span>
+              </div>
               <div id="kpi-watchlist" class="kpi-value">0</div>
             </div>
           </div>

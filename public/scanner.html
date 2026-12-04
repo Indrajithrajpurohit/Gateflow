@@ -7,12 +7,26 @@
   <link rel="stylesheet" href="/styles.css">
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
-<body>
+<body class="page-scanner">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <span class="brand-mark"></span>
-        <span>GateFlow</span>
+        <svg class="brand-svg" width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <defs>
+            <linearGradient id="gf-shield-scanner-nav" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#3B82F6"/>
+              <stop offset="100%" stop-color="#1D4ED8"/>
+            </linearGradient>
+          </defs>
+          <path d="M14 2L24 6V13.5C24 19.6 19.7 24.4 14 26C8.3 24.4 4 19.6 4 13.5V6L14 2Z" fill="url(#gf-shield-scanner-nav)" stroke="#60A5FA" stroke-opacity="0.55" stroke-width="1"/>
+          <rect x="8.5" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+          <rect x="17.1" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+          <rect x="8.5" y="12.8" width="11" height="2.4" rx="1" fill="#FFFFFF"/>
+        </svg>
+        <div class="brand-stack">
+          <span class="brand-name">GateFlow</span>
+          <span class="brand-sub">Access &amp; Lab Compliance</span>
+        </div>
       </div>
     </div>
   </header>
@@ -34,6 +48,10 @@
       </div>
 
       <div class="scanner-frame">
+        <span class="scanner-corner scanner-corner-tl" aria-hidden="true"></span>
+        <span class="scanner-corner scanner-corner-tr" aria-hidden="true"></span>
+        <span class="scanner-corner scanner-corner-bl" aria-hidden="true"></span>
+        <span class="scanner-corner scanner-corner-br" aria-hidden="true"></span>
         <div id="qr-reader" class="scanner-box">Camera standby. Tap Start Camera or use Manual ID Input below.</div>
       </div>
       <div class="scanner-controls">
@@ -388,7 +406,24 @@
         } catch (_) {}
       }
 
+      let flashTimer = null;
+
+      function triggerScreenFlash(cls) {
+        if (flashTimer) {
+          clearTimeout(flashTimer);
+          flashTimer = null;
+        }
+        document.body.classList.remove('flash-success', 'flash-danger');
+        void document.body.offsetWidth;
+        document.body.classList.add(cls);
+        flashTimer = setTimeout(function () {
+          document.body.classList.remove('flash-success', 'flash-danger');
+          flashTimer = null;
+        }, 400);
+      }
+
       function playSuccessBeep() {
+        triggerScreenFlash('flash-success');
         playToneSequence(function (ctx) {
           const now = ctx.currentTime;
           const osc = ctx.createOscillator();
@@ -409,6 +444,7 @@
       }
 
       function playErrorBuzzer() {
+        triggerScreenFlash('flash-danger');
         playToneSequence(function (ctx) {
           const now = ctx.currentTime;
           const osc = ctx.createOscillator();
