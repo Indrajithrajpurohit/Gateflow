@@ -8,10 +8,55 @@ const app = express();
 const PORT = 3000;
 const HOST = '0.0.0.0';
 
+const GUARD_PIN = '1234';
+const ADMIN_PIN = '9999';
+
 initDb();
 
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+
+function resolveRoleFromPin(pin) {
+  const value = String(pin || '').trim();
+  if (value === ADMIN_PIN) return 'admin';
+  if (value === GUARD_PIN) return 'guard';
+  return null;
+}
+
+function requireRole(allowedRoles) {
+  return (req, res, next) => {
+    const pin = req.get('x-pin');
+    const role = resolveRoleFromPin(pin);
+    if (!role) {
+      return res.status(401).json({ error: 'Authentication required. Invalid or missing PIN.' });
+    }
+    if (!allowedRoles.includes(role)) {
+      return res.status(403).json({ error: 'Insufficient permissions for this action.' });
+    }
+    req.authRole = role;
+    return next();
+  };
+}
+
+// PIN Authentication
+app.post('/api/auth', (req, res) => {
+  const { pin, role: requiredRole } = req.body || {};
+  const role = resolveRoleFromPin(pin);
+
+  if (!role) {
+    return res.status(401).json({ error: 'Invalid PIN.' });
+  }
+
+  if (requiredRole === 'admin' && role !== 'admin') {
+    return res.status(403).json({ error: 'Admin PIN required.' });
+  }
+
+  return res.json({
+    ok: true,
+    role,
+    pin: String(pin).trim()
+  });
+});
 
 // Clean page routes
 app.get('/', (req, res) => {
@@ -132,8 +177,44 @@ app.get('/api/visitors/:id', (req, res) => {
   return res.json(visitor);
 });
 
+// Revoke visitor pass (Admin only)
+app.post('/api/visitors/:id/revoke', requireRole(['admin']), (req, res) => {
+  const visitorId = req.params.id.toUpperCase();
+  const visitor = db.prepare('SELECT * FROM visitors WHERE UPPER(id) = ?').get(visitorId);
+
+  if (!visitor) {
+    return res.status(404).json({ error: `Visitor ${visitorId} not found.` });
+  }
+  if (visitor.status === 'Revoked') {
+    return res.status(409).json({ error: `Visitor ${visitor.id} is already Revoked.` });
+  }
+
+  const now = new Date().toISOString();
+  const previousStatus = visitor.status;
+
+  const tx = db.transaction(() => {
+    db.prepare(`
+      UPDATE visitors
+      SET status = 'Revoked'
+      WHERE id = ?
+    `).run(visitor.id);
+
+    db.prepare(`
+      INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json)
+      VALUES (?, 'visitor', ?, 'REVOKE', ?)
+    `).run(now, visitor.id, JSON.stringify({ previous_status: previousStatus }));
+  });
+  tx();
+
+  const updated = db.prepare('SELECT * FROM visitors WHERE id = ?').get(visitor.id);
+  return res.json({
+    message: `Visitor pass ${updated.id} (${updated.name}) has been revoked.`,
+    visitor: updated
+  });
+});
+
 // Universal scan lookup & visitor toggle
-app.post('/api/scan', (req, res) => {
+app.post('/api/scan', requireRole(['guard', 'admin']), (req, res) => {
   const target = parseScanTarget(req.body?.code);
   if (!target || !target.id) {
     return res.status(400).json({ error: 'Invalid or empty scan code.' });
@@ -143,6 +224,16 @@ app.post('/api/scan', (req, res) => {
     const visitor = db.prepare('SELECT * FROM visitors WHERE UPPER(id) = ?').get(target.id);
     if (!visitor) {
       return res.status(404).json({ error: `Visitor ${target.id} not found.` });
+    }
+
+    if (visitor.status === 'Revoked') {
+      return res.status(403).json({
+        type: 'visitor',
+        action: 'REVOKED',
+        error: 'ACCESS DENIED — PASS REVOKED',
+        message: 'ACCESS DENIED — PASS REVOKED',
+        visitor
+      });
     }
 
     const now = new Date().toISOString();
@@ -229,6 +320,11 @@ app.post('/api/assets/:id/checkout', (req, res) => {
   if (!asset) {
     return res.status(404).json({ error: `Asset ${assetId} not found.` });
   }
+  if (asset.calibration_status === 'Expired') {
+    return res.status(403).json({
+      error: 'COMPLIANCE LOCKOUT: Calibration Expired — Maintenance Required'
+    });
+  }
   if (asset.status !== 'Available') {
     return res.status(409).json({ error: `Asset ${asset.id} is currently ${asset.status}.` });
   }
@@ -249,6 +345,11 @@ app.post('/api/assets/:id/checkout', (req, res) => {
         error: 'All 3 Lab Compliance Checklist items must be verified before checkout.'
       });
     }
+    if (typeof compliance.signature !== 'string' || !compliance.signature.startsWith('data:image/') || compliance.signature.length < 50) {
+      return res.status(400).json({
+        error: 'A signed compliance signature is required before checkout.'
+      });
+    }
   }
 
   const now = new Date();
@@ -264,7 +365,8 @@ app.post('/api/assets/:id/checkout', (req, res) => {
       ? {
           ppe_verified: true,
           equipment_inspected: true,
-          supervisor_authorized: true
+          supervisor_authorized: true,
+          signature: compliance.signature
         }
       : {})
   };
@@ -340,8 +442,8 @@ app.post('/api/assets/:id/return', (req, res) => {
   });
 });
 
-// Live dashboard state
-app.get('/api/dashboard', (req, res) => {
+// Live dashboard state (Admin only)
+app.get('/api/dashboard', requireRole(['admin']), (req, res) => {
   const nowMs = Date.now();
   const visitors = db.prepare(`
     SELECT * FROM visitors
@@ -421,7 +523,7 @@ app.get('/api/export.csv', (req, res) => {
       'asset',
       csvCell(a.name),
       csvCell(statusLabel),
-      csvCell(`Category: ${a.category} | ComplianceReq: ${a.requires_compliance} | Holder: ${a.current_holder || '-'} | Dest: ${a.destination || '-'}`)
+      csvCell(`Category: ${a.category} | Calibration: ${a.calibration_status || 'Valid'} | ComplianceReq: ${a.requires_compliance} | Holder: ${a.current_holder || '-'} | Dest: ${a.destination || '-'}`)
     ].join(','));
   }
 

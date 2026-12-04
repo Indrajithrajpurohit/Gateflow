@@ -63,6 +63,18 @@
         <span id="pass-status" class="badge badge-pending">Pending</span>
       </div>
 
+      <div id="live-pass-bar" class="live-pass-bar">
+        <span class="live-indicator">
+          <span class="live-dot"></span>
+          <span>LIVE PASS</span>
+        </span>
+        <span id="live-clock" class="live-clock mono">--:--:--</span>
+      </div>
+
+      <div id="revoked-banner" class="banner banner-danger hidden">
+        This visitor pass has been revoked by facility security.
+      </div>
+
       <div class="pass-qr-wrap">
         <div class="qr-frame">
           <img id="pass-qr" width="200" height="200" alt="Visitor pass QR code" style="display: block;">
@@ -105,6 +117,31 @@
       const submitBtn = document.getElementById('submit-btn');
       const errorBox = document.getElementById('visit-error');
       const newPassBtn = document.getElementById('new-pass-btn');
+      const livePassBar = document.getElementById('live-pass-bar');
+      const liveClockEl = document.getElementById('live-clock');
+      const revokedBanner = document.getElementById('revoked-banner');
+      let clockTimer = null;
+
+      function updateLiveClock() {
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+        const ss = String(now.getSeconds()).padStart(2, '0');
+        liveClockEl.textContent = hh + ':' + mm + ':' + ss;
+      }
+
+      function startLiveClock() {
+        updateLiveClock();
+        if (clockTimer) clearInterval(clockTimer);
+        clockTimer = setInterval(updateLiveClock, 1000);
+      }
+
+      function stopLiveClock() {
+        if (clockTimer) {
+          clearInterval(clockTimer);
+          clockTimer = null;
+        }
+      }
 
       function showError(msg) {
         errorBox.textContent = msg;
@@ -119,6 +156,7 @@
       function statusBadgeClass(status) {
         if (status === 'Checked In') return 'badge badge-active';
         if (status === 'Pending') return 'badge badge-pending';
+        if (status === 'Revoked') return 'badge badge-danger';
         return 'badge';
       }
 
@@ -136,6 +174,16 @@
         const statusEl = document.getElementById('pass-status');
         statusEl.textContent = visitor.status;
         statusEl.className = statusBadgeClass(visitor.status);
+
+        if (visitor.status === 'Revoked') {
+          livePassBar.classList.add('hidden');
+          revokedBanner.classList.remove('hidden');
+          stopLiveClock();
+        } else {
+          revokedBanner.classList.add('hidden');
+          livePassBar.classList.remove('hidden');
+          startLiveClock();
+        }
 
         const qrImg = document.getElementById('pass-qr');
         qrImg.onerror = function () {
@@ -181,6 +229,7 @@
       });
 
       newPassBtn.addEventListener('click', function () {
+        stopLiveClock();
         sessionStorage.removeItem('gateflow_visitor_id');
         form.reset();
         passCard.classList.add('hidden');

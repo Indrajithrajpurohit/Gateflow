@@ -25,6 +25,7 @@ function initDb() {
       name TEXT NOT NULL,
       category TEXT NOT NULL,
       requires_compliance INTEGER NOT NULL DEFAULT 0,
+      calibration_status TEXT DEFAULT 'Valid',
       status TEXT NOT NULL DEFAULT 'Available',
       current_holder TEXT,
       destination TEXT,
@@ -41,7 +42,39 @@ function initDb() {
     );
   `);
 
+  migrateSchema();
   seedIfEmpty();
+}
+
+function migrateSchema() {
+  const assetCols = db.prepare('PRAGMA table_info(assets)').all();
+  const hasCalibration = assetCols.some((col) => col.name === 'calibration_status');
+  if (!hasCalibration) {
+    db.exec(`ALTER TABLE assets ADD COLUMN calibration_status TEXT DEFAULT 'Valid';`);
+    db.exec(`UPDATE assets SET calibration_status = 'Valid' WHERE calibration_status IS NULL;`);
+  }
+
+  // Ensure the expired-calibration demo asset exists on existing databases
+  const expiredAsset = db.prepare('SELECT id FROM assets WHERE id = ?').get('AST-104');
+  if (!expiredAsset) {
+    const existingCount = db.prepare('SELECT COUNT(*) AS count FROM assets').get().count;
+    if (existingCount > 0) {
+      db.prepare(`
+        INSERT INTO assets (id, name, category, requires_compliance, calibration_status, status, current_holder, destination, due_time)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        'AST-104',
+        'Fluke Thermal Imager',
+        'Thermal Diagnostics',
+        1,
+        'Expired',
+        'Available',
+        null,
+        null,
+        null
+      );
+    }
+  }
 }
 
 function seedIfEmpty() {
@@ -59,8 +92,8 @@ function seedIfEmpty() {
     `);
 
     const insertAsset = db.prepare(`
-      INSERT INTO assets (id, name, category, requires_compliance, status, current_holder, destination, due_time)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO assets (id, name, category, requires_compliance, calibration_status, status, current_holder, destination, due_time)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const insertAudit = db.prepare(`
@@ -91,12 +124,13 @@ function seedIfEmpty() {
         null
       );
 
-      // 3 assets: 2 Available (1 requires_compliance=1, 1 requires_compliance=0), 1 Checked Out (overdue)
+      // 4 assets: 2 Available (Valid), 1 Checked Out (overdue), 1 Available (Calibration Expired)
       insertAsset.run(
         'AST-101',
         'Tektronix Oscilloscope #4',
         'Lab Instrumentation',
         1,
+        'Valid',
         'Available',
         null,
         null,
@@ -107,6 +141,7 @@ function seedIfEmpty() {
         'Dell Latitude 5420',
         'Field Computing',
         0,
+        'Valid',
         'Available',
         null,
         null,
@@ -117,10 +152,22 @@ function seedIfEmpty() {
         'Fluke 87V Multimeter',
         'Electrical Diagnostics',
         1,
+        'Valid',
         'Checked Out',
         'R. Patel',
         'High-Voltage Bay B',
         threeHoursAgo
+      );
+      insertAsset.run(
+        'AST-104',
+        'Fluke Thermal Imager',
+        'Thermal Diagnostics',
+        1,
+        'Expired',
+        'Available',
+        null,
+        null,
+        null
       );
 
       // Initial audit entries for the seeded active records

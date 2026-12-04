@@ -86,9 +86,17 @@
           <div class="detail-item-value" id="asset-compliance-label"></div>
         </div>
         <div>
+          <div class="detail-item-label">Calibration Status</div>
+          <div class="detail-item-value" id="asset-calibration-display"></div>
+        </div>
+        <div>
           <div class="detail-item-label">Current Holder</div>
           <div class="detail-item-value" id="asset-holder-display"></div>
         </div>
+      </div>
+
+      <div id="calibration-lockout-alert" class="banner banner-danger hidden">
+        COMPLIANCE LOCKOUT: Calibration Expired — Maintenance Required
       </div>
 
       <!-- Checkout Form (when Available) -->
@@ -120,6 +128,15 @@
             <input type="checkbox" class="compliance-check" id="chk-supervisor">
             <span>Supervisor Authorized (Lab lead approval confirmed)</span>
           </label>
+
+          <div class="signature-wrap">
+            <div class="signature-header">
+              <span class="form-label" style="margin-bottom: 0;">Custodian Signature</span>
+              <button id="clear-signature-btn" type="button" class="btn btn-secondary btn-sm">Clear</button>
+            </div>
+            <canvas id="signature-pad" class="signature-canvas" width="440" height="130"></canvas>
+            <div class="signature-hint">Sign above with mouse or touch before confirming checkout.</div>
+          </div>
         </div>
 
         <button id="confirm-checkout-btn" type="submit" class="btn btn-primary btn-block">Confirm Asset Checkout</button>
@@ -142,8 +159,41 @@
     </section>
   </main>
 
+  <!-- PIN Gate Modal -->
+  <div id="pin-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">Scanner Access Verification</h2>
+      </div>
+      <p class="modal-subtitle">Enter a valid Guard or Admin PIN to unlock the scanner terminal.</p>
+      <div id="pin-error" class="banner banner-danger hidden"></div>
+      <form id="pin-form">
+        <div class="form-group">
+          <label class="form-label" for="pin-input">Security PIN</label>
+          <input
+            id="pin-input"
+            class="form-input mono"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Enter PIN"
+            required
+          >
+        </div>
+        <button id="pin-submit-btn" type="submit" class="btn btn-primary btn-block">Unlock Scanner</button>
+      </form>
+    </div>
+  </div>
+
   <script>
     (function () {
+      const PIN_STORAGE_KEY = 'gateflow_pin';
+      const pinModal = document.getElementById('pin-modal');
+      const pinForm = document.getElementById('pin-form');
+      const pinInput = document.getElementById('pin-input');
+      const pinError = document.getElementById('pin-error');
+      const pinSubmitBtn = document.getElementById('pin-submit-btn');
+
       const bannerEl = document.getElementById('result-banner');
       const cameraToggleBtn = document.getElementById('camera-toggle-btn');
       const cameraStatusEl = document.getElementById('camera-status');
@@ -152,6 +202,8 @@
       const manualInput = document.getElementById('manual-input');
 
       const assetPanel = document.getElementById('asset-panel');
+      const calibrationDisplay = document.getElementById('asset-calibration-display');
+      const calibrationLockoutAlert = document.getElementById('calibration-lockout-alert');
       const checkoutForm = document.getElementById('checkout-form');
       const complianceBox = document.getElementById('compliance-box');
       const confirmCheckoutBtn = document.getElementById('confirm-checkout-btn');
@@ -159,11 +211,191 @@
       const returnAssetBtn = document.getElementById('return-asset-btn');
       const complianceChecks = Array.from(document.querySelectorAll('.compliance-check'));
 
+      const sigCanvas = document.getElementById('signature-pad');
+      const sigCtx = sigCanvas.getContext('2d');
+      const clearSigBtn = document.getElementById('clear-signature-btn');
+
       let html5Qr = null;
       let cameraActive = false;
+      let cameraInitialized = false;
       let lastScannedCode = '';
       let lastScanAt = 0;
       let activeAsset = null;
+      let isDrawing = false;
+      let hasSignature = false;
+      let audioCtx = null;
+
+      function getStoredPin() {
+        return sessionStorage.getItem(PIN_STORAGE_KEY) || '';
+      }
+
+      function showPinModal(errorMsg) {
+        if (errorMsg) {
+          pinError.textContent = errorMsg;
+          pinError.classList.remove('hidden');
+        } else {
+          pinError.textContent = '';
+          pinError.classList.add('hidden');
+        }
+        pinModal.classList.remove('hidden');
+        pinInput.value = '';
+        setTimeout(function () { pinInput.focus(); }, 50);
+      }
+
+      function hidePinModal() {
+        pinModal.classList.add('hidden');
+        pinError.classList.add('hidden');
+      }
+
+      async function verifyPin(pin) {
+        const res = await fetch('/api/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: pin, role: 'guard' })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Invalid PIN.');
+        }
+        sessionStorage.setItem(PIN_STORAGE_KEY, data.pin);
+        return data;
+      }
+
+      function initScannerAfterAuth() {
+        if (cameraInitialized) return;
+        cameraInitialized = true;
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          startCamera();
+        } else {
+          cameraStatusEl.textContent = 'Camera API requires HTTPS or localhost. Use Manual ID Input.';
+        }
+      }
+
+      // Web Audio API Feedback (no external audio files)
+      function getAudioContext() {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) return null;
+        if (!audioCtx) {
+          audioCtx = new AudioCtor();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(function () {});
+        }
+        return audioCtx;
+      }
+
+      function playSuccessBeep() {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const now = ctx.currentTime;
+
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(980, now);
+          osc.frequency.setValueAtTime(1320, now + 0.07);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(0.18, now + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.17);
+        } catch (_) {}
+      }
+
+      function playErrorBuzzer() {
+        try {
+          const ctx = getAudioContext();
+          if (!ctx) return;
+          const now = ctx.currentTime;
+
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(155, now);
+          osc.frequency.setValueAtTime(125, now + 0.14);
+
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.exponentialRampToValueAtTime(0.22, now + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.35);
+        } catch (_) {}
+      }
+
+      // Signature Pad (mouse & touch via Pointer Events)
+      function setupSignatureStyle() {
+        sigCtx.strokeStyle = '#0F172A';
+        sigCtx.lineWidth = 2.2;
+        sigCtx.lineCap = 'round';
+        sigCtx.lineJoin = 'round';
+      }
+
+      function clearSignaturePad() {
+        sigCtx.clearRect(0, 0, sigCanvas.width, sigCanvas.height);
+        hasSignature = false;
+        updateCheckoutButtonState();
+      }
+
+      function getCanvasPoint(e) {
+        const rect = sigCanvas.getBoundingClientRect();
+        const scaleX = sigCanvas.width / (rect.width || 1);
+        const scaleY = sigCanvas.height / (rect.height || 1);
+        return {
+          x: (e.clientX - rect.left) * scaleX,
+          y: (e.clientY - rect.top) * scaleY
+        };
+      }
+
+      setupSignatureStyle();
+
+      sigCanvas.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        sigCanvas.setPointerCapture(e.pointerId);
+        setupSignatureStyle();
+        const pt = getCanvasPoint(e);
+        isDrawing = true;
+        sigCtx.beginPath();
+        sigCtx.moveTo(pt.x, pt.y);
+        sigCtx.lineTo(pt.x + 0.01, pt.y + 0.01);
+        sigCtx.stroke();
+        if (!hasSignature) {
+          hasSignature = true;
+          updateCheckoutButtonState();
+        }
+      });
+
+      sigCanvas.addEventListener('pointermove', function (e) {
+        if (!isDrawing) return;
+        e.preventDefault();
+        const pt = getCanvasPoint(e);
+        sigCtx.lineTo(pt.x, pt.y);
+        sigCtx.stroke();
+      });
+
+      function endStroke(e) {
+        if (!isDrawing) return;
+        isDrawing = false;
+        try {
+          if (sigCanvas.hasPointerCapture(e.pointerId)) {
+            sigCanvas.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
+      }
+
+      sigCanvas.addEventListener('pointerup', endStroke);
+      sigCanvas.addEventListener('pointercancel', endStroke);
+
+      clearSigBtn.addEventListener('click', function () {
+        clearSignaturePad();
+      });
 
       function showBanner(type, message) {
         bannerEl.textContent = message;
@@ -179,9 +411,13 @@
 
       function updateCheckoutButtonState() {
         if (!activeAsset) return;
+        if (activeAsset.calibration_status === 'Expired') {
+          confirmCheckoutBtn.disabled = true;
+          return;
+        }
         if (activeAsset.requires_compliance === 1) {
           const allChecked = complianceChecks.every(function (cb) { return cb.checked; });
-          confirmCheckoutBtn.disabled = !allChecked;
+          confirmCheckoutBtn.disabled = !(allChecked && hasSignature);
         } else {
           confirmCheckoutBtn.disabled = false;
         }
@@ -193,12 +429,19 @@
 
       function renderAssetPanel(asset) {
         activeAsset = asset;
+        const calStatus = asset.calibration_status || 'Valid';
+        const isCalibrationExpired = calStatus === 'Expired';
+
         document.getElementById('asset-name').textContent = asset.name;
         document.getElementById('asset-id').textContent = asset.id;
         document.getElementById('asset-category').textContent = asset.category;
         document.getElementById('asset-compliance-label').textContent =
-          asset.requires_compliance === 1 ? 'Mandatory 3-Point Checklist' : 'Standard';
+          asset.requires_compliance === 1 ? 'Mandatory 3-Point + Signature' : 'Standard';
         document.getElementById('asset-holder-display').textContent = asset.current_holder || '-';
+
+        calibrationDisplay.innerHTML = isCalibrationExpired
+          ? '<span class="badge badge-danger">Expired</span>'
+          : '<span class="badge badge-active">Valid</span>';
 
         const badge = document.getElementById('asset-status-badge');
         if (asset.status === 'Available') {
@@ -212,17 +455,29 @@
           badge.className = 'badge badge-pending';
         }
 
+        if (isCalibrationExpired) {
+          calibrationLockoutAlert.classList.remove('hidden');
+        } else {
+          calibrationLockoutAlert.classList.add('hidden');
+        }
+
         if (asset.status === 'Available') {
           checkoutForm.reset();
           complianceChecks.forEach(function (cb) { cb.checked = false; });
-          if (asset.requires_compliance === 1) {
-            complianceBox.classList.remove('hidden');
+          clearSignaturePad();
+
+          if (isCalibrationExpired) {
+            checkoutForm.classList.add('hidden');
           } else {
-            complianceBox.classList.add('hidden');
+            if (asset.requires_compliance === 1) {
+              complianceBox.classList.remove('hidden');
+            } else {
+              complianceBox.classList.add('hidden');
+            }
+            checkoutForm.classList.remove('hidden');
+            updateCheckoutButtonState();
           }
-          checkoutForm.classList.remove('hidden');
           returnBox.classList.add('hidden');
-          updateCheckoutButtonState();
         } else {
           document.getElementById('asset-destination-display').textContent = asset.destination || '-';
           document.getElementById('asset-due-display').textContent = formatTimestamp(asset.due_time);
@@ -240,19 +495,35 @@
         try {
           const res = await fetch('/api/scan', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-pin': getStoredPin()
+            },
             body: JSON.stringify({ code: code })
           });
           const data = await res.json();
+
+          if (res.status === 401) {
+            sessionStorage.removeItem(PIN_STORAGE_KEY);
+            showPinModal(data.error || 'Session expired. Please re-enter PIN.');
+            return;
+          }
+
           if (!res.ok) {
             assetPanel.classList.add('hidden');
-            showBanner('danger', data.error || 'Scan lookup failed.');
+            playErrorBuzzer();
+            if (data && data.action === 'REVOKED') {
+              showBanner('danger', 'ACCESS DENIED — PASS REVOKED (' + data.visitor.name + ' / ' + data.visitor.id + ')');
+            } else {
+              showBanner('danger', data.error || 'Scan lookup failed.');
+            }
             return;
           }
 
           if (data.type === 'visitor') {
             assetPanel.classList.add('hidden');
             if (data.action === 'CHECK_IN' || data.action === 'CHECK_OUT') {
+              playSuccessBeep();
               showBanner('success', data.message);
             } else {
               showBanner('info', data.message);
@@ -261,10 +532,17 @@
           }
 
           if (data.type === 'asset') {
-            showBanner('info', 'Loaded asset ' + data.asset.id + ' (' + data.asset.status + ').');
+            if (data.asset.calibration_status === 'Expired') {
+              playErrorBuzzer();
+              showBanner('danger', 'COMPLIANCE LOCKOUT: Calibration Expired — Maintenance Required');
+            } else {
+              playSuccessBeep();
+              showBanner('info', 'Loaded asset ' + data.asset.id + ' (' + data.asset.status + ').');
+            }
             renderAssetPanel(data.asset);
           }
         } catch (err) {
+          playErrorBuzzer();
           showBanner('danger', 'Network error: ' + err.message);
         }
       }
@@ -276,35 +554,46 @@
 
       checkoutForm.addEventListener('submit', async function (e) {
         e.preventDefault();
-        if (!activeAsset) return;
+        if (!activeAsset || activeAsset.calibration_status === 'Expired') return;
 
         confirmCheckoutBtn.disabled = true;
+        const compliancePayload = activeAsset.requires_compliance === 1
+          ? {
+              ppe_verified: document.getElementById('chk-ppe').checked,
+              equipment_inspected: document.getElementById('chk-inspected').checked,
+              supervisor_authorized: document.getElementById('chk-supervisor').checked,
+              signature: sigCanvas.toDataURL('image/png')
+            }
+          : {};
+
         const payload = {
           holder: document.getElementById('holder-input').value.trim(),
           destination: document.getElementById('destination-input').value.trim(),
           due_hours: Number(document.getElementById('due-hours-input').value || 8),
-          compliance: {
-            ppe_verified: document.getElementById('chk-ppe').checked,
-            equipment_inspected: document.getElementById('chk-inspected').checked,
-            supervisor_authorized: document.getElementById('chk-supervisor').checked
-          }
+          compliance: compliancePayload
         };
 
         try {
           const res = await fetch('/api/assets/' + encodeURIComponent(activeAsset.id) + '/checkout', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-pin': getStoredPin()
+            },
             body: JSON.stringify(payload)
           });
           const data = await res.json();
           if (!res.ok) {
+            playErrorBuzzer();
             showBanner('danger', data.error || 'Checkout failed.');
             updateCheckoutButtonState();
             return;
           }
+          playSuccessBeep();
           showBanner('success', data.message);
           renderAssetPanel(data.asset);
         } catch (err) {
+          playErrorBuzzer();
           showBanner('danger', 'Network error: ' + err.message);
           updateCheckoutButtonState();
         }
@@ -316,16 +605,22 @@
 
         try {
           const res = await fetch('/api/assets/' + encodeURIComponent(activeAsset.id) + '/return', {
-            method: 'POST'
+            method: 'POST',
+            headers: {
+              'x-pin': getStoredPin()
+            }
           });
           const data = await res.json();
           if (!res.ok) {
+            playErrorBuzzer();
             showBanner('danger', data.error || 'Return failed.');
             return;
           }
+          playSuccessBeep();
           showBanner('success', data.message);
           renderAssetPanel(data.asset);
         } catch (err) {
+          playErrorBuzzer();
           showBanner('danger', 'Network error: ' + err.message);
         } finally {
           returnAssetBtn.disabled = false;
@@ -387,12 +682,37 @@
         }
       });
 
-      // Attempt auto-start when supported
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        startCamera();
-      } else {
-        cameraStatusEl.textContent = 'Camera API requires HTTPS or localhost. Use Manual ID Input.';
-      }
+      pinForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        pinSubmitBtn.disabled = true;
+        pinError.classList.add('hidden');
+        try {
+          await verifyPin(pinInput.value);
+          hidePinModal();
+          initScannerAfterAuth();
+        } catch (err) {
+          showPinModal(err.message);
+        } finally {
+          pinSubmitBtn.disabled = false;
+        }
+      });
+
+      // Verify existing PIN in sessionStorage on load
+      (async function bootstrapAuth() {
+        const stored = getStoredPin();
+        if (!stored) {
+          showPinModal();
+          return;
+        }
+        try {
+          await verifyPin(stored);
+          hidePinModal();
+          initScannerAfterAuth();
+        } catch (_) {
+          sessionStorage.removeItem(PIN_STORAGE_KEY);
+          showPinModal();
+        }
+      })();
     })();
   </script>
 </body>

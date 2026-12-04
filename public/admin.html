@@ -29,10 +29,13 @@
         <p class="page-subtitle">Live visitor occupancy, lab asset custody, and compliance audit trail.</p>
       </div>
       <div class="toolbar">
-        <span id="sync-status" class="poll-indicator mono">Syncing...</span>
+        <span id="sync-status" class="poll-indicator mono">Locked</span>
+        <button id="evacuation-btn" type="button" class="btn btn-danger btn-sm">Emergency Roll Call</button>
         <a href="/api/export.csv" class="btn btn-primary btn-sm">Export CSV</a>
       </div>
     </div>
+
+    <div id="admin-banner" class="banner hidden"></div>
 
     <section class="kpi-grid">
       <div class="kpi-card">
@@ -66,10 +69,11 @@
               <th>Status</th>
               <th>Check In</th>
               <th>Check Out</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody id="visitors-tbody">
-            <tr><td colspan="8" class="empty-cell">Loading visitors...</td></tr>
+            <tr><td colspan="9" class="empty-cell">Loading visitors...</td></tr>
           </tbody>
         </table>
       </div>
@@ -87,6 +91,7 @@
               <th>ID</th>
               <th>Asset Name</th>
               <th>Category</th>
+              <th>Calibration</th>
               <th>Compliance</th>
               <th>Status</th>
               <th>Current Holder</th>
@@ -95,7 +100,7 @@
             </tr>
           </thead>
           <tbody id="assets-tbody">
-            <tr><td colspan="8" class="empty-cell">Loading assets...</td></tr>
+            <tr><td colspan="9" class="empty-cell">Loading assets...</td></tr>
           </tbody>
         </table>
       </div>
@@ -126,8 +131,95 @@
     </section>
   </main>
 
+  <!-- Admin PIN Gate Modal -->
+  <div id="pin-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title">Administrator Access Required</h2>
+      </div>
+      <p class="modal-subtitle">Enter the Admin PIN to view operational telemetry, audit signatures, and pass controls.</p>
+      <div id="pin-error" class="banner banner-danger hidden"></div>
+      <form id="pin-form">
+        <div class="form-group">
+          <label class="form-label" for="pin-input">Admin PIN</label>
+          <input
+            id="pin-input"
+            class="form-input mono"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Enter Admin PIN"
+            required
+          >
+        </div>
+        <button id="pin-submit-btn" type="submit" class="btn btn-primary btn-block">Unlock Dashboard</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Signature Viewer Modal -->
+  <div id="signature-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h2 class="modal-title">Compliance Signature Record</h2>
+        <button id="close-signature-btn" type="button" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div id="signature-meta" class="modal-subtitle mono"></div>
+      <div class="signature-preview-frame">
+        <img id="signature-img" alt="Custodian signature">
+      </div>
+    </div>
+  </div>
+
+  <!-- Fullscreen Emergency Evacuation Roll Call Modal -->
+  <div id="evacuation-modal" class="evacuation-modal hidden">
+    <div class="evacuation-inner">
+      <div class="evacuation-header">
+        <div>
+          <h1 class="evacuation-title">Emergency Evacuation Roll Call</h1>
+          <p class="page-subtitle" id="evacuation-generated-at">Active facility occupancy roster (Checked-In visitors only)</p>
+        </div>
+        <div class="toolbar no-print">
+          <button id="print-rollcall-btn" type="button" class="btn btn-primary btn-sm">Print / Save PDF</button>
+          <button id="close-rollcall-btn" type="button" class="btn btn-secondary btn-sm">Close</button>
+        </div>
+      </div>
+
+      <div class="evacuation-headcount">
+        <span class="evacuation-headcount-label">Total Checked-In Visitors On Site</span>
+        <span id="evacuation-headcount" class="evacuation-headcount-value mono">0</span>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Phone</th>
+                <th>Host</th>
+                <th>Check-In Time</th>
+              </tr>
+            </thead>
+            <tbody id="evacuation-tbody">
+              <tr><td colspan="4" class="empty-cell">No visitors currently checked in.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     (function () {
+      const PIN_STORAGE_KEY = 'gateflow_pin';
+      const pinModal = document.getElementById('pin-modal');
+      const pinForm = document.getElementById('pin-form');
+      const pinInput = document.getElementById('pin-input');
+      const pinError = document.getElementById('pin-error');
+      const pinSubmitBtn = document.getElementById('pin-submit-btn');
+
+      const adminBanner = document.getElementById('admin-banner');
       const kpiVisitors = document.getElementById('kpi-visitors');
       const kpiAssets = document.getElementById('kpi-assets');
       const kpiOverdue = document.getElementById('kpi-overdue');
@@ -136,6 +228,73 @@
       const visitorsTbody = document.getElementById('visitors-tbody');
       const assetsTbody = document.getElementById('assets-tbody');
       const logsTbody = document.getElementById('logs-tbody');
+
+      const signatureModal = document.getElementById('signature-modal');
+      const signatureMeta = document.getElementById('signature-meta');
+      const signatureImg = document.getElementById('signature-img');
+      const closeSignatureBtn = document.getElementById('close-signature-btn');
+
+      const evacuationBtn = document.getElementById('evacuation-btn');
+      const evacuationModal = document.getElementById('evacuation-modal');
+      const evacuationTbody = document.getElementById('evacuation-tbody');
+      const evacuationHeadcount = document.getElementById('evacuation-headcount');
+      const evacuationGeneratedAt = document.getElementById('evacuation-generated-at');
+      const printRollcallBtn = document.getElementById('print-rollcall-btn');
+      const closeRollcallBtn = document.getElementById('close-rollcall-btn');
+
+      let pollTimer = null;
+      let latestDashboardData = null;
+      let signatureByLogId = {};
+
+      function getStoredPin() {
+        return sessionStorage.getItem(PIN_STORAGE_KEY) || '';
+      }
+
+      function showAdminBanner(type, msg) {
+        adminBanner.textContent = msg;
+        adminBanner.className = 'banner banner-' + type;
+      }
+
+      function stopPolling() {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      }
+
+      function showPinModal(errorMsg) {
+        stopPolling();
+        syncStatus.textContent = 'Locked';
+        if (errorMsg) {
+          pinError.textContent = errorMsg;
+          pinError.classList.remove('hidden');
+        } else {
+          pinError.textContent = '';
+          pinError.classList.add('hidden');
+        }
+        pinModal.classList.remove('hidden');
+        pinInput.value = '';
+        setTimeout(function () { pinInput.focus(); }, 50);
+      }
+
+      function hidePinModal() {
+        pinModal.classList.add('hidden');
+        pinError.classList.add('hidden');
+      }
+
+      async function verifyAdminPin(pin) {
+        const res = await fetch('/api/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: pin, role: 'admin' })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Admin PIN required.');
+        }
+        sessionStorage.setItem(PIN_STORAGE_KEY, data.pin);
+        return data;
+      }
 
       function escapeHtml(str) {
         if (str === null || str === undefined) return '';
@@ -164,7 +323,13 @@
       function visitorBadge(status) {
         if (status === 'Checked In') return '<span class="badge badge-active">Checked In</span>';
         if (status === 'Pending') return '<span class="badge badge-pending">Pending</span>';
+        if (status === 'Revoked') return '<span class="badge badge-danger">Revoked</span>';
         return '<span class="badge">' + escapeHtml(status) + '</span>';
+      }
+
+      function calibrationBadge(calStatus) {
+        if (calStatus === 'Expired') return '<span class="badge badge-danger">Expired</span>';
+        return '<span class="badge badge-active">Valid</span>';
       }
 
       function assetBadge(asset) {
@@ -177,7 +342,8 @@
         return '<span class="badge badge-pending">' + escapeHtml(asset.status) + '</span>';
       }
 
-      function formatComplianceMeta(jsonStr) {
+      function formatComplianceMeta(log) {
+        const jsonStr = log.compliance_json;
         if (!jsonStr) return '-';
         try {
           const obj = JSON.parse(jsonStr);
@@ -188,13 +354,54 @@
             parts.push('Compliance: PPE + Inspected + Supervisor');
           }
           if (obj.returned_from_holder) parts.push('From: ' + obj.returned_from_holder);
-          return parts.length ? escapeHtml(parts.join(' | ')) : escapeHtml(jsonStr);
+          if (obj.previous_status) parts.push('Previous Status: ' + obj.previous_status);
+
+          let html = parts.length ? escapeHtml(parts.join(' | ')) : '-';
+          if (obj.signature) {
+            signatureByLogId[String(log.id)] = {
+              signature: obj.signature,
+              logId: log.id,
+              entityId: log.entity_id,
+              holder: obj.holder || '-',
+              timestamp: log.timestamp
+            };
+            html += ' <button type="button" class="btn btn-secondary btn-sm" style="margin-left: 8px;" data-signature-log-id="' + escapeHtml(log.id) + '">View Signature</button>';
+          }
+          return html;
         } catch (_) {
           return escapeHtml(jsonStr);
         }
       }
 
+      function renderRollCall() {
+        const visitors = (latestDashboardData && latestDashboardData.visitors) ? latestDashboardData.visitors : [];
+        const checkedIn = visitors.filter(function (v) { return v.status === 'Checked In'; });
+
+        evacuationHeadcount.textContent = String(checkedIn.length);
+        evacuationGeneratedAt.textContent = 'Roster snapshot as of ' + new Date().toLocaleString() + ' (Checked-In visitors only)';
+
+        if (checkedIn.length === 0) {
+          evacuationTbody.innerHTML = '<tr><td colspan="4" class="empty-cell">No visitors currently checked in.</td></tr>';
+        } else {
+          evacuationTbody.innerHTML = checkedIn
+            .map(function (v) {
+              return (
+                '<tr>' +
+                '<td><strong>' + escapeHtml(v.name) + '</strong></td>' +
+                '<td class="mono">' + escapeHtml(v.phone) + '</td>' +
+                '<td>' + escapeHtml(v.host) + '</td>' +
+                '<td class="mono">' + formatTime(v.check_in_time) + '</td>' +
+                '</tr>'
+              );
+            })
+            .join('');
+        }
+      }
+
       function renderDashboard(data) {
+        latestDashboardData = data;
+        signatureByLogId = {};
+
         kpiVisitors.textContent = data.kpis.activeVisitors;
         kpiAssets.textContent = data.kpis.checkedOutAssets;
         kpiOverdue.textContent = data.kpis.overdueItems;
@@ -204,10 +411,14 @@
         document.getElementById('logs-count').textContent = data.auditLogs.length;
 
         if (data.visitors.length === 0) {
-          visitorsTbody.innerHTML = '<tr><td colspan="8" class="empty-cell">No visitor records.</td></tr>';
+          visitorsTbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No visitor records.</td></tr>';
         } else {
           visitorsTbody.innerHTML = data.visitors
             .map(function (v) {
+              const canRevoke = v.status === 'Checked In' || v.status === 'Pending';
+              const actionHtml = canRevoke
+                ? '<button type="button" class="btn btn-danger btn-sm" data-revoke-id="' + escapeHtml(v.id) + '">Revoke</button>'
+                : '-';
               return (
                 '<tr>' +
                 '<td class="mono">' + escapeHtml(v.id) + '</td>' +
@@ -218,6 +429,7 @@
                 '<td>' + visitorBadge(v.status) + '</td>' +
                 '<td class="mono">' + formatTime(v.check_in_time) + '</td>' +
                 '<td class="mono">' + formatTime(v.check_out_time) + '</td>' +
+                '<td>' + actionHtml + '</td>' +
                 '</tr>'
               );
             })
@@ -225,7 +437,7 @@
         }
 
         if (data.assets.length === 0) {
-          assetsTbody.innerHTML = '<tr><td colspan="8" class="empty-cell">No asset records.</td></tr>';
+          assetsTbody.innerHTML = '<tr><td colspan="9" class="empty-cell">No asset records.</td></tr>';
         } else {
           assetsTbody.innerHTML = data.assets
             .map(function (a) {
@@ -238,6 +450,7 @@
                 '<td class="mono">' + escapeHtml(a.id) + '</td>' +
                 '<td><strong>' + escapeHtml(a.name) + '</strong></td>' +
                 '<td>' + escapeHtml(a.category) + '</td>' +
+                '<td>' + calibrationBadge(a.calibration_status) + '</td>' +
                 '<td>' + compLabel + '</td>' +
                 '<td>' + assetBadge(a) + '</td>' +
                 '<td>' + escapeHtml(a.current_holder || '-') + '</td>' +
@@ -261,11 +474,15 @@
                 '<td>' + escapeHtml(log.entity_type) + '</td>' +
                 '<td class="mono">' + escapeHtml(log.entity_id) + '</td>' +
                 '<td class="mono"><strong>' + escapeHtml(log.action) + '</strong></td>' +
-                '<td>' + formatComplianceMeta(log.compliance_json) + '</td>' +
+                '<td>' + formatComplianceMeta(log) + '</td>' +
                 '</tr>'
               );
             })
             .join('');
+        }
+
+        if (!evacuationModal.classList.contains('hidden')) {
+          renderRollCall();
         }
 
         syncStatus.textContent = 'Live · ' + formatTime(data.serverTime);
@@ -273,7 +490,17 @@
 
       async function pollDashboard() {
         try {
-          const res = await fetch('/api/dashboard', { cache: 'no-store' });
+          const res = await fetch('/api/dashboard', {
+            cache: 'no-store',
+            headers: {
+              'x-pin': getStoredPin()
+            }
+          });
+          if (res.status === 401 || res.status === 403) {
+            sessionStorage.removeItem(PIN_STORAGE_KEY);
+            showPinModal('Admin session expired or unauthorized.');
+            return;
+          }
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const data = await res.json();
           renderDashboard(data);
@@ -282,8 +509,115 @@
         }
       }
 
-      pollDashboard();
-      setInterval(pollDashboard, 2000);
+      function startPolling() {
+        stopPolling();
+        pollDashboard();
+        pollTimer = setInterval(pollDashboard, 2000);
+      }
+
+      visitorsTbody.addEventListener('click', async function (e) {
+        const btn = e.target.closest('[data-revoke-id]');
+        if (!btn) return;
+        const visitorId = btn.getAttribute('data-revoke-id');
+        btn.disabled = true;
+
+        try {
+          const res = await fetch('/api/visitors/' + encodeURIComponent(visitorId) + '/revoke', {
+            method: 'POST',
+            headers: {
+              'x-pin': getStoredPin()
+            }
+          });
+          const data = await res.json();
+          if (res.status === 401 || res.status === 403) {
+            sessionStorage.removeItem(PIN_STORAGE_KEY);
+            showPinModal(data.error || 'Admin PIN required.');
+            return;
+          }
+          if (!res.ok) {
+            showAdminBanner('danger', data.error || 'Failed to revoke pass.');
+            btn.disabled = false;
+            return;
+          }
+          showAdminBanner('success', data.message);
+          pollDashboard();
+        } catch (err) {
+          showAdminBanner('danger', 'Network error: ' + err.message);
+          btn.disabled = false;
+        }
+      });
+
+      logsTbody.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-signature-log-id]');
+        if (!btn) return;
+        const logId = btn.getAttribute('data-signature-log-id');
+        const record = signatureByLogId[logId];
+        if (!record) return;
+
+        signatureMeta.textContent = 'Log #' + record.logId + ' | Asset: ' + record.entityId + ' | Custodian: ' + record.holder + ' | ' + formatTime(record.timestamp);
+        signatureImg.src = record.signature;
+        signatureModal.classList.remove('hidden');
+      });
+
+      closeSignatureBtn.addEventListener('click', function () {
+        signatureModal.classList.add('hidden');
+        signatureImg.removeAttribute('src');
+      });
+
+      signatureModal.addEventListener('click', function (e) {
+        if (e.target === signatureModal) {
+          signatureModal.classList.add('hidden');
+          signatureImg.removeAttribute('src');
+        }
+      });
+
+      evacuationBtn.addEventListener('click', function () {
+        renderRollCall();
+        document.body.classList.add('printing-rollcall');
+        evacuationModal.classList.remove('hidden');
+      });
+
+      closeRollcallBtn.addEventListener('click', function () {
+        evacuationModal.classList.add('hidden');
+        document.body.classList.remove('printing-rollcall');
+      });
+
+      printRollcallBtn.addEventListener('click', function () {
+        document.body.classList.add('printing-rollcall');
+        window.print();
+      });
+
+      pinForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        pinSubmitBtn.disabled = true;
+        pinError.classList.add('hidden');
+        try {
+          await verifyAdminPin(pinInput.value);
+          hidePinModal();
+          startPolling();
+        } catch (err) {
+          showPinModal(err.message);
+        } finally {
+          pinSubmitBtn.disabled = false;
+        }
+      });
+
+      // Verify existing Admin PIN in sessionStorage on load
+      (async function bootstrapAuth() {
+        const stored = getStoredPin();
+        if (!stored) {
+          showPinModal();
+          return;
+        }
+        try {
+          await verifyAdminPin(stored);
+          hidePinModal();
+          startPolling();
+        } catch (_) {
+          sessionStorage.removeItem(PIN_STORAGE_KEY);
+          showPinModal();
+        }
+      })();
     })();
   </script>
 </body>

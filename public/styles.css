@@ -629,6 +629,226 @@ tr.row-overdue td {
   display: none !important;
 }
 
+/* Live Pass Indicator & Clock */
+.live-pass-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  border-radius: 6px;
+}
+
+.live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--success);
+  text-transform: uppercase;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+  display: inline-block;
+  animation: livePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes livePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+.live-clock {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Modal & PIN Gate */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(15, 23, 42, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 24px;
+}
+
+.modal-card-wide {
+  max-width: 520px;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.modal-subtitle {
+  margin: 4px 0 16px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+
+/* Signature Pad */
+.signature-wrap {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.signature-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.signature-canvas {
+  width: 100%;
+  height: 130px;
+  background: #FFFFFF;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  display: block;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.signature-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+
+.signature-preview-frame {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #FFFFFF;
+  padding: 12px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.signature-preview-frame img {
+  max-width: 100%;
+  max-height: 180px;
+  display: inline-block;
+}
+
+/* Fullscreen Emergency Roll Call Modal */
+.evacuation-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--surface);
+  overflow-y: auto;
+  padding: 24px 16px 40px;
+}
+
+.evacuation-inner {
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.evacuation-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+  border-bottom: 2px solid var(--danger);
+}
+
+.evacuation-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--danger);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.evacuation-headcount {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: 6px;
+  margin-bottom: 16px;
+}
+
+.evacuation-headcount-label {
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--danger);
+}
+
+.evacuation-headcount-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+@media print {
+  body.printing-rollcall .topbar,
+  body.printing-rollcall main,
+  body.printing-rollcall .modal-backdrop,
+  body.printing-rollcall .no-print {
+    display: none !important;
+  }
+
+  body.printing-rollcall .evacuation-modal {
+    position: static;
+    padding: 0;
+    overflow: visible;
+  }
+}
+
 @media (max-width: 720px) {
   .kpi-grid {
     grid-template-columns: 1fr;
