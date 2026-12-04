@@ -14,6 +14,33 @@ const ADMIN_PIN = '9999';
 initDb();
 
 app.use(express.json({ limit: '2mb' }));
+
+function requireLocalhost(req, res, next) {
+  const host = String(req.hostname || '').toLowerCase();
+  const isLocalHost = host === 'localhost' || host === '127.0.0.1';
+  const hasTunnelHeaders =
+    req.headers['cf-connecting-ip'] !== undefined ||
+    req.headers['x-forwarded-for'] !== undefined;
+
+  if (!isLocalHost || hasTunnelHeaders) {
+    if (req.path.startsWith('/api/')) {
+      return res.status(403).json({
+        error: '403 Forbidden — Admin Console is restricted to the local host server.'
+      });
+    }
+    return res
+      .status(403)
+      .type('text/plain; charset=utf-8')
+      .send('403 Forbidden — Admin Console is restricted to the local host server.');
+  }
+
+  return next();
+}
+
+app.get('/admin.html', requireLocalhost, (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 function resolveRoleFromPin(pin) {
@@ -75,7 +102,7 @@ app.get('/scanner', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'scanner.html'));
 });
 
-app.get('/admin', (req, res) => {
+app.get('/admin', requireLocalhost, (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'admin.html'));
 });
 
@@ -177,8 +204,8 @@ app.get('/api/visitors/:id', (req, res) => {
   return res.json(visitor);
 });
 
-// Revoke visitor pass (Admin only)
-app.post('/api/visitors/:id/revoke', requireRole(['admin']), (req, res) => {
+// Revoke visitor pass (Admin + localhost only)
+app.post('/api/visitors/:id/revoke', requireLocalhost, requireRole(['admin']), (req, res) => {
   const visitorId = req.params.id.toUpperCase();
   const visitor = db.prepare('SELECT * FROM visitors WHERE UPPER(id) = ?').get(visitorId);
 
@@ -442,8 +469,8 @@ app.post('/api/assets/:id/return', (req, res) => {
   });
 });
 
-// Live dashboard state (Admin only)
-app.get('/api/dashboard', requireRole(['admin']), (req, res) => {
+// Live dashboard state (Admin + localhost only)
+app.get('/api/dashboard', requireLocalhost, requireRole(['admin']), (req, res) => {
   const nowMs = Date.now();
   const visitors = db.prepare(`
     SELECT * FROM visitors
@@ -492,7 +519,7 @@ function csvCell(value) {
   return str;
 }
 
-app.get('/api/export.csv', (req, res) => {
+app.get('/api/export.csv', requireLocalhost, (req, res) => {
   const nowMs = Date.now();
   const visitors = db.prepare('SELECT * FROM visitors ORDER BY id ASC').all();
   const assets = db.prepare('SELECT * FROM assets ORDER BY id ASC').all();
@@ -546,5 +573,5 @@ app.get('/api/export.csv', (req, res) => {
 });
 
 app.listen(PORT, HOST, () => {
-  console.log(`GateFlow server running at http://${HOST}:${PORT}`);
+  console.log(`GateFlow Admin: http://localhost:${PORT}/admin`);
 });

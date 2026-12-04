@@ -9,16 +9,10 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="/kiosk" class="brand">
+      <div class="brand">
         <span class="brand-mark"></span>
         <span>GateFlow</span>
-      </a>
-      <nav class="nav-links">
-        <a href="/kiosk" class="nav-link">Kiosk</a>
-        <a href="/visit" class="nav-link active">Visitor</a>
-        <a href="/scanner" class="nav-link">Scanner</a>
-        <a href="/admin" class="nav-link">Admin</a>
-      </nav>
+      </div>
     </div>
   </header>
 
@@ -54,13 +48,45 @@
       </form>
     </section>
 
-    <section id="pass-card" class="card hidden">
+    <section id="pass-card" class="card pass-badge-card hidden">
       <div class="pass-header">
         <div>
           <div class="detail-item-label">Digital Visitor Pass</div>
           <div class="pass-id mono" id="pass-id"></div>
         </div>
         <span id="pass-status" class="badge badge-pending">Pending</span>
+      </div>
+
+      <div class="pass-body">
+        <div id="revoked-banner" class="banner banner-danger hidden">
+          This visitor pass has been revoked by facility security.
+        </div>
+
+        <div class="detail-grid">
+          <div>
+            <div class="detail-item-label">Visitor</div>
+            <div class="detail-item-value" id="pass-name"></div>
+          </div>
+          <div>
+            <div class="detail-item-label">Phone</div>
+            <div class="detail-item-value mono" id="pass-phone"></div>
+          </div>
+          <div>
+            <div class="detail-item-label">Host</div>
+            <div class="detail-item-value" id="pass-host"></div>
+          </div>
+          <div>
+            <div class="detail-item-label">Purpose</div>
+            <div class="detail-item-value" id="pass-purpose"></div>
+          </div>
+        </div>
+
+        <div class="pass-qr-wrap">
+          <div class="qr-frame">
+            <img id="pass-qr" width="200" height="200" alt="Visitor pass QR code" style="display: block;">
+          </div>
+          <div class="pass-payload mono" id="pass-payload"></div>
+        </div>
       </div>
 
       <div id="live-pass-bar" class="live-pass-bar">
@@ -71,41 +97,13 @@
         <span id="live-clock" class="live-clock mono">--:--:--</span>
       </div>
 
-      <div id="revoked-banner" class="banner banner-danger hidden">
-        This visitor pass has been revoked by facility security.
-      </div>
+      <div class="pass-actions">
+        <div class="banner banner-info" style="margin-bottom: 14px;">
+          Present this QR code at the reception or lab scanner to check in and check out.
+        </div>
 
-      <div class="pass-qr-wrap">
-        <div class="qr-frame">
-          <img id="pass-qr" width="200" height="200" alt="Visitor pass QR code" style="display: block;">
-        </div>
-        <div class="pass-payload mono" id="pass-payload"></div>
+        <button id="new-pass-btn" type="button" class="btn btn-secondary btn-block">Register Another Visitor</button>
       </div>
-
-      <div class="detail-grid" style="margin-bottom: 18px;">
-        <div>
-          <div class="detail-item-label">Visitor</div>
-          <div class="detail-item-value" id="pass-name"></div>
-        </div>
-        <div>
-          <div class="detail-item-label">Phone</div>
-          <div class="detail-item-value mono" id="pass-phone"></div>
-        </div>
-        <div>
-          <div class="detail-item-label">Host</div>
-          <div class="detail-item-value" id="pass-host"></div>
-        </div>
-        <div>
-          <div class="detail-item-label">Purpose</div>
-          <div class="detail-item-value" id="pass-purpose"></div>
-        </div>
-      </div>
-
-      <div class="banner banner-info" style="margin-bottom: 14px;">
-        Present this QR code at the reception or lab scanner to check in and check out.
-      </div>
-
-      <button id="new-pass-btn" type="button" class="btn btn-secondary btn-block">Register Another Visitor</button>
     </section>
   </main>
 

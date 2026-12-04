@@ -10,16 +10,10 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="/kiosk" class="brand">
+      <div class="brand">
         <span class="brand-mark"></span>
         <span>GateFlow</span>
-      </a>
-      <nav class="nav-links">
-        <a href="/kiosk" class="nav-link">Kiosk</a>
-        <a href="/visit" class="nav-link">Visitor</a>
-        <a href="/scanner" class="nav-link active">Scanner</a>
-        <a href="/admin" class="nav-link">Admin</a>
-      </nav>
+      </div>
     </div>
   </header>
 
@@ -39,12 +33,14 @@
         <button id="camera-toggle-btn" type="button" class="btn btn-secondary btn-sm">Start Camera</button>
       </div>
 
-      <div id="qr-reader" class="scanner-box">Camera standby. Tap Start Camera or use Manual ID Input below.</div>
+      <div class="scanner-frame">
+        <div id="qr-reader" class="scanner-box">Camera standby. Tap Start Camera or use Manual ID Input below.</div>
+      </div>
       <div class="scanner-controls">
         <span id="camera-status" class="scanner-status">Ready</span>
       </div>
 
-      <div class="divider"></div>
+      <div class="divider">Manual ID Fallback</div>
 
       <form id="manual-form">
         <label class="form-label" for="manual-input">Manual ID Input</label>

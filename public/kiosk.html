@@ -9,48 +9,117 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a href="/kiosk" class="brand">
+      <div class="brand">
         <span class="brand-mark"></span>
         <span>GateFlow</span>
-      </a>
-      <nav class="nav-links">
-        <a href="/kiosk" class="nav-link active">Kiosk</a>
-        <a href="/visit" class="nav-link">Visitor</a>
-        <a href="/scanner" class="nav-link">Scanner</a>
-        <a href="/admin" class="nav-link">Admin</a>
-      </nav>
+      </div>
     </div>
   </header>
 
   <main class="kiosk-stage">
-    <section class="kiosk-card">
-      <div class="kiosk-label">Reception Check-In</div>
-      <h1 class="kiosk-title">Visitor Self-Registration</h1>
-      <p class="kiosk-desc">Scan this QR code with your mobile device to open the registration form and receive your digital pass.</p>
+    <section id="role-selector" class="kiosk-card kiosk-card-wide">
+      <div class="kiosk-label">Facility Access Terminal</div>
+      <h1 class="kiosk-title">Select Access Mode</h1>
+      <p class="kiosk-desc">Choose your role to generate the mobile QR endpoint.</p>
+
+      <div class="role-grid">
+        <button id="select-visitor-btn" type="button" class="role-card">
+          <div>
+            <div class="role-card-label">Self-Service</div>
+            <h2 class="role-card-title">Visitor Check-In</h2>
+            <p class="role-card-desc">Register visit details and receive a live digital facility pass.</p>
+          </div>
+          <span class="role-card-cta role-card-cta-primary">Visitor Check-In</span>
+        </button>
+
+        <button id="select-scanner-btn" type="button" class="role-card">
+          <div>
+            <div class="role-card-label">Security Terminal</div>
+            <h2 class="role-card-title">Security Scanner</h2>
+            <p class="role-card-desc">Verify visitor passes, lab asset calibration, and safety sign-off.</p>
+          </div>
+          <span class="role-card-cta role-card-cta-secondary">Security Scanner</span>
+        </button>
+      </div>
+    </section>
+
+    <section id="qr-view" class="kiosk-card hidden">
+      <div id="qr-role-label" class="kiosk-label"></div>
+      <h1 id="qr-role-title" class="kiosk-title"></h1>
+      <p id="qr-role-desc" class="kiosk-desc"></p>
 
       <div class="qr-frame">
-        <img id="kiosk-qr" width="260" height="260" alt="Visitor registration QR code" style="display: block;">
+        <img id="kiosk-qr" width="260" height="260" alt="Endpoint QR code" style="display: block;">
       </div>
       <div id="kiosk-error" class="banner banner-danger hidden" style="margin-top: 16px;"></div>
 
-      <div class="kiosk-url mono" id="visit-url"></div>
+      <div class="kiosk-url mono" id="target-url"></div>
+
+      <div class="kiosk-actions">
+        <button id="back-btn" type="button" class="btn btn-secondary btn-block">Back</button>
+      </div>
     </section>
   </main>
 
   <script>
     (function () {
-      const visitUrl = window.location.origin + '/visit';
-      const urlEl = document.getElementById('visit-url');
+      const roleSelector = document.getElementById('role-selector');
+      const qrView = document.getElementById('qr-view');
+      const selectVisitorBtn = document.getElementById('select-visitor-btn');
+      const selectScannerBtn = document.getElementById('select-scanner-btn');
+      const backBtn = document.getElementById('back-btn');
+
+      const roleLabelEl = document.getElementById('qr-role-label');
+      const roleTitleEl = document.getElementById('qr-role-title');
+      const roleDescEl = document.getElementById('qr-role-desc');
+      const urlEl = document.getElementById('target-url');
       const qrImg = document.getElementById('kiosk-qr');
       const errorEl = document.getElementById('kiosk-error');
 
-      urlEl.textContent = visitUrl;
+      function showRoleQr(config) {
+        const targetUrl = window.location.origin + config.path;
+        roleLabelEl.textContent = config.label;
+        roleTitleEl.textContent = config.title;
+        roleDescEl.textContent = config.desc;
+        urlEl.textContent = targetUrl;
 
-      qrImg.onerror = function () {
-        errorEl.textContent = 'Unable to render QR code. Direct link: ' + visitUrl;
-        errorEl.classList.remove('hidden');
-      };
-      qrImg.src = '/api/qr?text=' + encodeURIComponent(visitUrl);
+        errorEl.textContent = '';
+        errorEl.classList.add('hidden');
+
+        qrImg.onerror = function () {
+          errorEl.textContent = 'Unable to render QR code. Direct link: ' + targetUrl;
+          errorEl.classList.remove('hidden');
+        };
+        qrImg.src = '/api/qr?text=' + encodeURIComponent(targetUrl);
+
+        roleSelector.classList.add('hidden');
+        qrView.classList.remove('hidden');
+      }
+
+      selectVisitorBtn.addEventListener('click', function () {
+        showRoleQr({
+          path: '/visit',
+          label: 'Reception Check-In',
+          title: 'Visitor Check-In',
+          desc: 'Scan this QR code with your mobile device to open the registration form and receive your digital pass.'
+        });
+      });
+
+      selectScannerBtn.addEventListener('click', function () {
+        showRoleQr({
+          path: '/scanner',
+          label: 'Guard & Lab Operations',
+          title: 'Security Scanner',
+          desc: 'Scan this QR code with a guard mobile device to launch the PIN-protected scanner terminal.'
+        });
+      });
+
+      backBtn.addEventListener('click', function () {
+        qrView.classList.add('hidden');
+        roleSelector.classList.remove('hidden');
+        qrImg.removeAttribute('src');
+        errorEl.classList.add('hidden');
+      });
     })();
   </script>
 </body>
