@@ -5,7 +5,7 @@ const QRCode = require('qrcode');
 const { db, initDb } = require('./db');
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 
 const GUARD_PIN = '1234';
@@ -255,13 +255,92 @@ app.post('/api/visitors', (req, res) => {
   return res.status(201).json(visitor);
 });
 
+function getVisitorEquipmentState(visitor) {
+  const nowMs = Date.now();
+  const activeRaw = db.prepare(`
+    SELECT * FROM assets
+    WHERE status != 'Available'
+      AND (
+        UPPER(COALESCE(visitor_id, '')) = UPPER(?)
+        OR (visitor_id IS NULL AND LOWER(TRIM(COALESCE(current_holder, ''))) = LOWER(TRIM(?)))
+      )
+    ORDER BY COALESCE(checked_out_at, due_time, '') DESC, id ASC
+  `).all(visitor.id, visitor.name);
+
+  const equipment_active = activeRaw.map((a) => ({
+    ...a,
+    overdue: isAssetOverdue(a, nowMs)
+  }));
+
+  const equipment_history = db.prepare(`
+    SELECT * FROM equipment_usage
+    WHERE UPPER(visitor_id) = UPPER(?)
+    ORDER BY id DESC
+    LIMIT 50
+  `).all(visitor.id);
+
+  return { equipment_active, equipment_history };
+}
+
 // Lookup single visitor
 app.get('/api/visitors/:id', (req, res) => {
   const visitor = db.prepare('SELECT * FROM visitors WHERE UPPER(id) = ?').get(req.params.id.toUpperCase());
   if (!visitor) {
     return res.status(404).json({ error: 'Visitor not found.' });
   }
-  return res.json(visitor);
+  const { equipment_active, equipment_history } = getVisitorEquipmentState(visitor);
+  return res.json({
+    ...visitor,
+    equipment_active,
+    equipment_history
+  });
+});
+
+// Visitor-facing lab equipment lookup (assets only)
+app.post('/api/equipment/scan', (req, res) => {
+  const { code, visitor_id } = req.body || {};
+  const target = parseScanTarget(code);
+  if (!target || !target.id) {
+    return res.status(400).json({ error: 'Invalid or empty equipment scan code.' });
+  }
+
+  if (target.type === 'visitor') {
+    return res.status(400).json({
+      error: 'That is a Visitor Pass QR code. Please scan a Lab Equipment QR code (e.g., AST-101).'
+    });
+  }
+
+  if (target.type !== 'asset') {
+    return res.status(404).json({ error: `Unrecognized equipment QR or ID: ${target.id}` });
+  }
+
+  const asset = db.prepare('SELECT * FROM assets WHERE UPPER(id) = ?').get(target.id);
+  if (!asset) {
+    return res.status(404).json({ error: `Lab equipment ${target.id} not found.` });
+  }
+
+  let usedByThisVisitor = false;
+  if (visitor_id && asset.status !== 'Available') {
+    const cleanVisitorId = String(visitor_id).trim().toUpperCase();
+    if (asset.visitor_id && asset.visitor_id.toUpperCase() === cleanVisitorId) {
+      usedByThisVisitor = true;
+    } else if (!asset.visitor_id) {
+      const visitor = db.prepare('SELECT name FROM visitors WHERE UPPER(id) = ?').get(cleanVisitorId);
+      if (visitor && asset.current_holder && asset.current_holder.trim().toLowerCase() === visitor.name.trim().toLowerCase()) {
+        usedByThisVisitor = true;
+      }
+    }
+  }
+
+  return res.json({
+    type: 'asset',
+    action: 'LOOKUP',
+    asset: {
+      ...asset,
+      overdue: isAssetOverdue(asset),
+      used_by_this_visitor: usedByThisVisitor
+    }
+  });
 });
 
 // Revoke visitor pass (Admin + localhost only)
@@ -426,8 +505,29 @@ app.post('/api/assets/:id/checkout', (req, res) => {
     return res.status(409).json({ error: `Asset ${asset.id} is currently ${asset.status}.` });
   }
 
-  const { holder, destination, due_hours, compliance, condition_photo } = req.body || {};
-  if (!holder || !destination) {
+  const { holder, destination, due_hours, compliance, condition_photo, visitor_id } = req.body || {};
+
+  let resolvedVisitor = null;
+  if (visitor_id) {
+    const cleanVisitorId = String(visitor_id).trim().toUpperCase();
+    resolvedVisitor = db.prepare('SELECT * FROM visitors WHERE UPPER(id) = ?').get(cleanVisitorId);
+    if (!resolvedVisitor) {
+      return res.status(404).json({ error: `Visitor ${cleanVisitorId} not found.` });
+    }
+    if (
+      resolvedVisitor.status === 'Revoked' ||
+      resolvedVisitor.status === 'Watchlist Blocked' ||
+      resolvedVisitor.status === 'Checked Out'
+    ) {
+      return res.status(403).json({
+        error: `Visitor pass status (${resolvedVisitor.status}) cannot check out lab equipment.`
+      });
+    }
+  }
+
+  const holderName = String(holder || (resolvedVisitor ? resolvedVisitor.name : '')).trim();
+  const destName = String(destination || '').trim();
+  if (!holderName || !destName) {
     return res.status(400).json({ error: 'Holder name and destination are required.' });
   }
 
@@ -458,11 +558,13 @@ app.post('/api/assets/:id/checkout', (req, res) => {
   const nowIso = now.toISOString();
   const hours = Number(due_hours) > 0 ? Number(due_hours) : 8;
   const dueIso = new Date(now.getTime() + hours * 60 * 60 * 1000).toISOString();
+  const resolvedVisitorId = resolvedVisitor ? resolvedVisitor.id : null;
 
   const auditPayload = {
-    holder: holder.trim(),
-    destination: destination.trim(),
+    holder: holderName,
+    destination: destName,
     due_time: dueIso,
+    ...(resolvedVisitorId ? { visitor_id: resolvedVisitorId } : {}),
     ...(asset.requires_compliance === 1
       ? {
           ppe_verified: true,
@@ -476,9 +578,16 @@ app.post('/api/assets/:id/checkout', (req, res) => {
   const tx = db.transaction(() => {
     db.prepare(`
       UPDATE assets
-      SET status = 'Checked Out', current_holder = ?, destination = ?, due_time = ?
+      SET status = 'Checked Out', current_holder = ?, visitor_id = ?, destination = ?, due_time = ?, checked_out_at = ?
       WHERE id = ?
-    `).run(holder.trim(), destination.trim(), dueIso, asset.id);
+    `).run(holderName, resolvedVisitorId, destName, dueIso, nowIso, asset.id);
+
+    if (resolvedVisitorId) {
+      db.prepare(`
+        INSERT INTO equipment_usage (visitor_id, asset_id, asset_name, destination, check_out_time, check_in_time, status)
+        VALUES (?, ?, ?, ?, ?, NULL, 'Checked Out')
+      `).run(resolvedVisitorId, asset.id, asset.name, destName, nowIso);
+    }
 
     db.prepare(`
       INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json, condition_photo)
@@ -492,7 +601,8 @@ app.post('/api/assets/:id/checkout', (req, res) => {
     message: `${updated.name} (${updated.id}) checked out to ${updated.current_holder}.`,
     asset: {
       ...updated,
-      overdue: false
+      overdue: false,
+      used_by_this_visitor: Boolean(resolvedVisitorId)
     }
   });
 });
@@ -509,16 +619,40 @@ app.post('/api/assets/:id/return', (req, res) => {
     return res.status(409).json({ error: `Asset ${asset.id} is already Available.` });
   }
 
+  const requestedVisitorId = req.body?.visitor_id ? String(req.body.visitor_id).trim().toUpperCase() : null;
+  if (requestedVisitorId) {
+    if (asset.visitor_id && asset.visitor_id.toUpperCase() !== requestedVisitorId) {
+      return res.status(403).json({ error: 'This equipment is currently checked out by another visitor.' });
+    }
+    if (!asset.visitor_id) {
+      const visitor = db.prepare('SELECT name FROM visitors WHERE UPPER(id) = ?').get(requestedVisitorId);
+      if (
+        !visitor ||
+        !asset.current_holder ||
+        asset.current_holder.trim().toLowerCase() !== visitor.name.trim().toLowerCase()
+      ) {
+        return res.status(403).json({ error: 'This equipment is currently checked out by another holder.' });
+      }
+    }
+  }
+
   const nowIso = new Date().toISOString();
   const previousHolder = asset.current_holder;
   const previousDestination = asset.destination;
+  const previousVisitorId = asset.visitor_id;
 
   const tx = db.transaction(() => {
     db.prepare(`
       UPDATE assets
-      SET status = 'Available', current_holder = NULL, destination = NULL, due_time = NULL
+      SET status = 'Available', current_holder = NULL, visitor_id = NULL, destination = NULL, due_time = NULL, checked_out_at = NULL
       WHERE id = ?
     `).run(asset.id);
+
+    db.prepare(`
+      UPDATE equipment_usage
+      SET check_in_time = ?, status = 'Checked In'
+      WHERE UPPER(asset_id) = ? AND check_in_time IS NULL
+    `).run(nowIso, asset.id);
 
     db.prepare(`
       INSERT INTO audit_logs (timestamp, entity_type, entity_id, action, compliance_json)
@@ -528,7 +662,8 @@ app.post('/api/assets/:id/return', (req, res) => {
       asset.id,
       JSON.stringify({
         returned_from_holder: previousHolder,
-        returned_from_destination: previousDestination
+        returned_from_destination: previousDestination,
+        ...(previousVisitorId ? { visitor_id: previousVisitorId } : {})
       })
     );
   });
@@ -536,10 +671,11 @@ app.post('/api/assets/:id/return', (req, res) => {
 
   const updated = db.prepare('SELECT * FROM assets WHERE id = ?').get(asset.id);
   return res.json({
-    message: `${updated.name} (${updated.id}) returned and marked Available.`,
+    message: `${updated.name} (${updated.id}) checked in and marked Available.`,
     asset: {
       ...updated,
-      overdue: false
+      overdue: false,
+      used_by_this_visitor: false
     }
   });
 });
