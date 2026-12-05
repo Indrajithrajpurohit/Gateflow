@@ -29,8 +29,21 @@ function initDb() {
       calibration_status TEXT DEFAULT 'Valid',
       status TEXT NOT NULL DEFAULT 'Available',
       current_holder TEXT,
+      visitor_id TEXT,
       destination TEXT,
-      due_time TEXT
+      due_time TEXT,
+      checked_out_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS equipment_usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      visitor_id TEXT NOT NULL,
+      asset_id TEXT NOT NULL,
+      asset_name TEXT NOT NULL,
+      destination TEXT,
+      check_out_time TEXT NOT NULL,
+      check_in_time TEXT,
+      status TEXT NOT NULL DEFAULT 'Checked Out'
     );
 
     CREATE TABLE IF NOT EXISTS audit_logs (
@@ -68,6 +81,14 @@ function migrateSchema() {
   if (!hasCalibration) {
     db.exec(`ALTER TABLE assets ADD COLUMN calibration_status TEXT DEFAULT 'Valid';`);
     db.exec(`UPDATE assets SET calibration_status = 'Valid' WHERE calibration_status IS NULL;`);
+  }
+  const hasVisitorId = assetCols.some((col) => col.name === 'visitor_id');
+  if (!hasVisitorId) {
+    db.exec(`ALTER TABLE assets ADD COLUMN visitor_id TEXT;`);
+  }
+  const hasCheckedOutAt = assetCols.some((col) => col.name === 'checked_out_at');
+  if (!hasCheckedOutAt) {
+    db.exec(`ALTER TABLE assets ADD COLUMN checked_out_at TEXT;`);
   }
 
   const auditCols = db.prepare('PRAGMA table_info(audit_logs)').all();

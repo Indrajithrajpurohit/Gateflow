@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>GateFlow - Visitor Pass</title>
   <link rel="stylesheet" href="/styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body class="page-visit">
   <header class="topbar">
@@ -33,13 +34,14 @@
   <main class="container-narrow">
     <div class="page-header">
       <div>
-        <h1 class="page-title">Visitor Registration</h1>
-        <p class="page-subtitle">Complete your details to generate a facility access pass.</p>
+        <h1 class="page-title" id="visit-page-title">Visitor Registration</h1>
+        <p class="page-subtitle" id="visit-page-subtitle">Complete your details to generate a facility access pass.</p>
       </div>
     </div>
 
     <div id="visit-error" class="banner banner-danger hidden"></div>
 
+    <!-- Step 1: Registration Form -->
     <section id="form-card" class="card">
       <form id="visitor-form">
         <div class="form-group">
@@ -76,93 +78,301 @@
       </form>
     </section>
 
-    <section id="pass-card" class="card pass-badge-card hidden">
-      <div class="pass-header">
-        <div class="pass-header-left">
-          <img id="pass-avatar" class="pass-avatar hidden" alt="Visitor photo">
-          <div>
-            <div class="pass-header-brand">
-              <svg width="14" height="14" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                <defs>
-                  <linearGradient id="gf-shield-visit-pass" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stop-color="#60A5FA"/>
-                    <stop offset="100%" stop-color="#2563EB"/>
-                  </linearGradient>
-                </defs>
-                <path d="M14 2L24 6V13.5C24 19.6 19.7 24.4 14 26C8.3 24.4 4 19.6 4 13.5V6L14 2Z" fill="url(#gf-shield-visit-pass)"/>
-                <rect x="8.5" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
-                <rect x="17.1" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
-                <rect x="8.5" y="12.8" width="11" height="2.4" rx="1" fill="#FFFFFF"/>
-              </svg>
-              <span class="detail-item-label">GateFlow Security ID</span>
+    <!-- Step 2: Active Visitor Portal -->
+    <div id="visitor-portal" class="hidden">
+      <!-- Two Primary Mode Buttons -->
+      <div class="visit-mode-switcher" role="tablist" aria-label="Visitor views">
+        <button id="mode-pass-btn" type="button" class="visit-mode-btn active" role="tab" aria-selected="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2"/>
+            <circle cx="9" cy="11" r="2"/>
+            <path d="M5.5 16.5c.7-1.5 2-2.2 3.5-2.2s2.8.7 3.5 2.2"/>
+            <line x1="15" y1="10" x2="18.5" y2="10"/>
+            <line x1="15" y1="14" x2="18.5" y2="14"/>
+          </svg>
+          <span>Pass Details</span>
+        </button>
+        <button id="mode-scanner-btn" type="button" class="visit-mode-btn" role="tab" aria-selected="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8"/>
+            <path d="M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8"/>
+            <path d="M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16"/>
+            <path d="M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/>
+            <line x1="7" y1="12" x2="17" y2="12"/>
+          </svg>
+          <span>Lab Equipment Scanner</span>
+        </button>
+      </div>
+
+      <!-- Button 1 View: Pass Details -->
+      <section id="pass-view">
+        <div id="pass-card" class="card pass-badge-card">
+          <div class="pass-header">
+            <div class="pass-header-left">
+              <img id="pass-avatar" class="pass-avatar hidden" alt="Visitor photo">
+              <div>
+                <div class="pass-header-brand">
+                  <svg width="14" height="14" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="gf-shield-visit-pass" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#60A5FA"/>
+                        <stop offset="100%" stop-color="#2563EB"/>
+                      </linearGradient>
+                    </defs>
+                    <path d="M14 2L24 6V13.5C24 19.6 19.7 24.4 14 26C8.3 24.4 4 19.6 4 13.5V6L14 2Z" fill="url(#gf-shield-visit-pass)"/>
+                    <rect x="8.5" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+                    <rect x="17.1" y="9" width="2.4" height="10" rx="1" fill="#FFFFFF"/>
+                    <rect x="8.5" y="12.8" width="11" height="2.4" rx="1" fill="#FFFFFF"/>
+                  </svg>
+                  <span class="detail-item-label">GateFlow Security ID</span>
+                </div>
+                <div class="pass-id mono" id="pass-id"></div>
+              </div>
             </div>
-            <div class="pass-id mono" id="pass-id"></div>
+            <span id="pass-status" class="badge badge-pending">Pending</span>
+          </div>
+
+          <div class="pass-body">
+            <div id="revoked-banner" class="banner banner-danger hidden">
+              This visitor pass has been revoked by facility security.
+            </div>
+            <div id="checkout-banner" class="banner banner-success hidden">
+              Checked Out — Thank you for visiting
+            </div>
+
+            <div class="detail-grid">
+              <div>
+                <div class="detail-item-label">Visitor</div>
+                <div class="detail-item-value" id="pass-name"></div>
+              </div>
+              <div>
+                <div class="detail-item-label">Phone</div>
+                <div class="detail-item-value mono" id="pass-phone"></div>
+              </div>
+              <div>
+                <div class="detail-item-label">Host</div>
+                <div class="detail-item-value" id="pass-host"></div>
+              </div>
+              <div>
+                <div class="detail-item-label">Purpose</div>
+                <div class="detail-item-value" id="pass-purpose"></div>
+              </div>
+            </div>
+
+            <div class="pass-qr-wrap">
+              <div class="qr-frame">
+                <img id="pass-qr" width="200" height="200" alt="Visitor pass QR code" style="display: block;">
+              </div>
+              <div class="pass-payload mono" id="pass-payload"></div>
+            </div>
+          </div>
+
+          <div id="live-pass-bar" class="live-pass-bar">
+            <span class="live-indicator">
+              <span class="live-dot"></span>
+              <span>LIVE PASS</span>
+            </span>
+            <span id="live-clock" class="live-clock mono">--:--:--</span>
+          </div>
+
+          <div class="pass-actions">
+            <div id="pass-info-banner" class="banner banner-info" style="margin-bottom: 14px;">
+              Present this QR code at the reception or lab scanner to check in and check out.
+            </div>
+
+            <button id="new-pass-btn" type="button" class="btn btn-secondary btn-block">Register Another Visitor</button>
           </div>
         </div>
-        <span id="pass-status" class="badge badge-pending">Pending</span>
-      </div>
+      </section>
 
-      <div class="pass-body">
-        <div id="revoked-banner" class="banner banner-danger hidden">
-          This visitor pass has been revoked by facility security.
-        </div>
-        <div id="checkout-banner" class="banner banner-success hidden">
-          Checked Out — Thank you for visiting
+      <!-- Button 2 View: Lab Equipment Scanner -->
+      <section id="scanner-view" class="hidden">
+        <div id="equip-scan-banner" class="banner hidden"></div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Lab Equipment Scanner</h2>
+            <button id="equip-camera-toggle-btn" type="button" class="btn btn-secondary btn-sm">Start Camera</button>
+          </div>
+
+          <div class="scanner-frame">
+            <span class="scanner-corner scanner-corner-tl" aria-hidden="true"></span>
+            <span class="scanner-corner scanner-corner-tr" aria-hidden="true"></span>
+            <span class="scanner-corner scanner-corner-bl" aria-hidden="true"></span>
+            <span class="scanner-corner scanner-corner-br" aria-hidden="true"></span>
+            <div id="visit-qr-reader" class="scanner-box">Camera standby. Tap Start Camera or enter Equipment ID below.</div>
+          </div>
+          <div class="scanner-controls">
+            <span id="equip-camera-status" class="scanner-status">Ready to scan lab equipment QR</span>
+          </div>
+
+          <div class="divider">Manual Equipment ID</div>
+
+          <form id="equip-manual-form">
+            <label class="form-label" for="equip-manual-input">Equipment QR / Asset ID</label>
+            <div class="input-row">
+              <input
+                id="equip-manual-input"
+                class="form-input mono"
+                type="text"
+                placeholder="ASSET:AST-101 or AST-102"
+                autocomplete="off"
+                required
+              >
+              <button id="equip-manual-submit-btn" type="submit" class="btn btn-primary">Scan</button>
+            </div>
+          </form>
         </div>
 
-        <div class="detail-grid">
+        <!-- Scanned Equipment Details & Check-In / Check-Out Panel -->
+        <div id="scanned-equip-card" class="card hidden" style="margin-top: 16px;">
+          <div class="card-header">
+            <div>
+              <div class="detail-item-label">Scanned Equipment</div>
+              <h2 class="card-title" id="equip-name"></h2>
+            </div>
+            <span id="equip-status-badge" class="badge"></span>
+          </div>
+
+          <div class="detail-grid" style="margin-bottom: 16px;">
+            <div>
+              <div class="detail-item-label">Asset ID</div>
+              <div class="detail-item-value mono" id="equip-id"></div>
+            </div>
+            <div>
+              <div class="detail-item-label">Category</div>
+              <div class="detail-item-value" id="equip-category"></div>
+            </div>
+            <div>
+              <div class="detail-item-label">Calibration</div>
+              <div class="detail-item-value" id="equip-calibration"></div>
+            </div>
+            <div>
+              <div class="detail-item-label">Compliance</div>
+              <div class="detail-item-value" id="equip-compliance"></div>
+            </div>
+            <div>
+              <div class="detail-item-label">Current Holder</div>
+              <div class="detail-item-value" id="equip-holder"></div>
+            </div>
+            <div>
+              <div class="detail-item-label">Destination</div>
+              <div class="detail-item-value" id="equip-destination"></div>
+            </div>
+          </div>
+
+          <div id="equip-lockout-banner" class="banner banner-danger hidden">
+            COMPLIANCE LOCKOUT: Calibration Expired — Maintenance Required
+          </div>
+
+          <div id="equip-visitor-blocked-banner" class="banner banner-danger hidden"></div>
+
+          <!-- Check Out Item Form (when Available) -->
+          <form id="equip-checkout-form" class="hidden">
+            <div class="form-group">
+              <label class="form-label" for="equip-dest-input">Lab / Destination</label>
+              <input id="equip-dest-input" class="form-input" type="text" required placeholder="Cleanroom Bay 3">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="equip-hours-input">Usage Duration (Hours)</label>
+              <input id="equip-hours-input" class="form-input mono" type="number" min="1" max="720" value="8" required>
+            </div>
+
+            <div id="equip-compliance-box" class="checklist hidden">
+              <p class="checklist-title">Mandatory 3-Point Lab Compliance Checklist</p>
+              <label class="check-item">
+                <input type="checkbox" class="equip-compliance-check" id="equip-chk-ppe">
+                <span>PPE Verified (Safety glasses, lab coat, ESD/HV gear)</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" class="equip-compliance-check" id="equip-chk-inspected">
+                <span>Equipment Inspected (Calibration seal &amp; cables intact)</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" class="equip-compliance-check" id="equip-chk-supervisor">
+                <span>Supervisor Authorized (Lab lead approval confirmed)</span>
+              </label>
+
+              <div class="signature-wrap">
+                <div class="signature-header">
+                  <span class="form-label" style="margin-bottom: 0;">Visitor Signature</span>
+                  <button id="equip-clear-sig-btn" type="button" class="btn btn-secondary btn-sm">Clear</button>
+                </div>
+                <canvas id="equip-signature-pad" class="signature-canvas" width="440" height="130"></canvas>
+                <div class="signature-hint">Sign above with mouse or touch before checking out this equipment.</div>
+              </div>
+            </div>
+
+            <button id="equip-checkout-btn" type="submit" class="btn btn-primary btn-block">Check Out Item</button>
+          </form>
+
+          <!-- Check In Item Box (when Checked Out by this visitor) -->
+          <div id="equip-checkin-box" class="hidden">
+            <div class="detail-grid" style="margin-bottom: 14px;">
+              <div>
+                <div class="detail-item-label">Checked Out At</div>
+                <div class="detail-item-value mono" id="equip-checkedout-at"></div>
+              </div>
+              <div>
+                <div class="detail-item-label">Due Time</div>
+                <div class="detail-item-value mono" id="equip-due-at"></div>
+              </div>
+            </div>
+            <button id="equip-checkin-btn" type="button" class="btn btn-primary btn-block">Check In Item (Return)</button>
+          </div>
+
+          <div id="equip-other-holder-banner" class="banner banner-info hidden" style="margin-bottom: 0;"></div>
+        </div>
+      </section>
+
+      <!-- Always Visible Bottom Summary: Visitor Check-In/Out Time & Equipment Used -->
+      <section id="visit-summary-card" class="card visit-summary-card">
+        <div class="card-header">
+          <h2 class="card-title">Visit &amp; Equipment Summary</h2>
+          <span id="summary-active-count" class="badge mono">0 Active</span>
+        </div>
+
+        <div class="visit-times-grid">
           <div>
-            <div class="detail-item-label">Visitor</div>
-            <div class="detail-item-value" id="pass-name"></div>
+            <div class="detail-item-label">Visitor Check-In Time</div>
+            <div class="detail-item-value mono" id="summary-checkin-time">Not checked in yet</div>
           </div>
           <div>
-            <div class="detail-item-label">Phone</div>
-            <div class="detail-item-value mono" id="pass-phone"></div>
-          </div>
-          <div>
-            <div class="detail-item-label">Host</div>
-            <div class="detail-item-value" id="pass-host"></div>
-          </div>
-          <div>
-            <div class="detail-item-label">Purpose</div>
-            <div class="detail-item-value" id="pass-purpose"></div>
+            <div class="detail-item-label">Visitor Check-Out Time</div>
+            <div class="detail-item-value mono" id="summary-checkout-time">Not checked out yet</div>
           </div>
         </div>
 
-        <div class="pass-qr-wrap">
-          <div class="qr-frame">
-            <img id="pass-qr" width="200" height="200" alt="Visitor pass QR code" style="display: block;">
-          </div>
-          <div class="pass-payload mono" id="pass-payload"></div>
-        </div>
-      </div>
-
-      <div id="live-pass-bar" class="live-pass-bar">
-        <span class="live-indicator">
-          <span class="live-dot"></span>
-          <span>LIVE PASS</span>
-        </span>
-        <span id="live-clock" class="live-clock mono">--:--:--</span>
-      </div>
-
-      <div class="pass-actions">
-        <div id="pass-info-banner" class="banner banner-info" style="margin-bottom: 14px;">
-          Present this QR code at the reception or lab scanner to check in and check out.
+        <h3 class="equipment-section-title">Equipment Currently Used</h3>
+        <div id="summary-active-equip" class="equipment-list">
+          <div class="equipment-empty-state">No lab equipment currently checked out.</div>
         </div>
 
-        <button id="new-pass-btn" type="button" class="btn btn-secondary btn-block">Register Another Visitor</button>
-      </div>
-    </section>
+        <div id="summary-history-wrap" class="hidden" style="margin-top: 16px;">
+          <h3 class="equipment-section-title">Equipment Check-In / Check-Out Log</h3>
+          <div id="summary-equip-history" class="equipment-list"></div>
+        </div>
+      </section>
+    </div>
   </main>
 
   <script>
     (function () {
+      const pageTitle = document.getElementById('visit-page-title');
+      const pageSubtitle = document.getElementById('visit-page-subtitle');
       const formCard = document.getElementById('form-card');
-      const passCard = document.getElementById('pass-card');
+      const visitorPortal = document.getElementById('visitor-portal');
       const form = document.getElementById('visitor-form');
       const submitBtn = document.getElementById('submit-btn');
       const errorBox = document.getElementById('visit-error');
       const newPassBtn = document.getElementById('new-pass-btn');
+
+      const modePassBtn = document.getElementById('mode-pass-btn');
+      const modeScannerBtn = document.getElementById('mode-scanner-btn');
+      const passView = document.getElementById('pass-view');
+      const scannerView = document.getElementById('scanner-view');
+
+      const passCard = document.getElementById('pass-card');
       const livePassBar = document.getElementById('live-pass-bar');
       const liveClockEl = document.getElementById('live-clock');
       const revokedBanner = document.getElementById('revoked-banner');
@@ -173,10 +383,75 @@
       const clearPhotoBtn = document.getElementById('clear-photo-btn');
       const photoStatus = document.getElementById('photo-status');
       const passAvatar = document.getElementById('pass-avatar');
+
+      // Lab equipment scanner elements
+      const equipScanBanner = document.getElementById('equip-scan-banner');
+      const equipCameraToggleBtn = document.getElementById('equip-camera-toggle-btn');
+      const equipCameraStatus = document.getElementById('equip-camera-status');
+      const visitQrReaderEl = document.getElementById('visit-qr-reader');
+      const equipManualForm = document.getElementById('equip-manual-form');
+      const equipManualInput = document.getElementById('equip-manual-input');
+      const scannedEquipCard = document.getElementById('scanned-equip-card');
+      const equipLockoutBanner = document.getElementById('equip-lockout-banner');
+      const equipVisitorBlockedBanner = document.getElementById('equip-visitor-blocked-banner');
+      const equipCheckoutForm = document.getElementById('equip-checkout-form');
+      const equipDestInput = document.getElementById('equip-dest-input');
+      const equipHoursInput = document.getElementById('equip-hours-input');
+      const equipComplianceBox = document.getElementById('equip-compliance-box');
+      const equipCheckoutBtn = document.getElementById('equip-checkout-btn');
+      const equipCheckinBox = document.getElementById('equip-checkin-box');
+      const equipCheckinBtn = document.getElementById('equip-checkin-btn');
+      const equipOtherHolderBanner = document.getElementById('equip-other-holder-banner');
+      const equipComplianceChecks = Array.from(document.querySelectorAll('.equip-compliance-check'));
+      const sigCanvas = document.getElementById('equip-signature-pad');
+      const sigCtx = sigCanvas.getContext('2d');
+      const clearSigBtn = document.getElementById('equip-clear-sig-btn');
+
+      // Bottom summary elements
+      const summaryActiveCount = document.getElementById('summary-active-count');
+      const summaryCheckinTime = document.getElementById('summary-checkin-time');
+      const summaryCheckoutTime = document.getElementById('summary-checkout-time');
+      const summaryActiveEquip = document.getElementById('summary-active-equip');
+      const summaryHistoryWrap = document.getElementById('summary-history-wrap');
+      const summaryEquipHistory = document.getElementById('summary-equip-history');
+
       let clockTimer = null;
       let statusPollTimer = null;
-      let activeVisitorId = null;
+      let activeVisitor = null;
       let capturedPhotoData = null;
+      let activeMode = 'pass';
+
+      let html5Qr = null;
+      let cameraActive = false;
+      let lastScannedCode = '';
+      let lastScanAt = 0;
+      let activeScannedAsset = null;
+      let isDrawing = false;
+      let hasSignature = false;
+
+      function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function formatTimestamp(iso) {
+        if (!iso) return null;
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return iso;
+        return d.toLocaleString(undefined, {
+          month: 'short',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false
+        });
+      }
 
       function stopStatusPolling() {
         if (statusPollTimer) {
@@ -186,23 +461,22 @@
       }
 
       async function refreshVisitorStatus() {
-        if (!activeVisitorId || passCard.classList.contains('hidden')) return;
+        if (!activeVisitor || visitorPortal.classList.contains('hidden')) return;
         try {
-          const res = await fetch('/api/visitors/' + encodeURIComponent(activeVisitorId), { cache: 'no-store' });
+          const res = await fetch('/api/visitors/' + encodeURIComponent(activeVisitor.id), { cache: 'no-store' });
           if (!res.ok) return;
           const visitor = await res.json();
-          renderPass(visitor, true);
+          renderVisitorPortal(visitor, true);
         } catch (_) {}
       }
 
       function startStatusPolling(visitorId) {
-        activeVisitorId = visitorId;
         stopStatusPolling();
         statusPollTimer = setInterval(refreshVisitorStatus, 3000);
       }
 
       document.addEventListener('visibilitychange', function () {
-        if (!document.hidden && activeVisitorId) {
+        if (!document.hidden && activeVisitor) {
           refreshVisitorStatus();
         }
       });
@@ -279,6 +553,16 @@
         errorBox.classList.add('hidden');
       }
 
+      function showEquipBanner(type, msg) {
+        equipScanBanner.textContent = msg;
+        equipScanBanner.className = 'banner banner-' + type;
+      }
+
+      function clearEquipBanner() {
+        equipScanBanner.textContent = '';
+        equipScanBanner.className = 'banner hidden';
+      }
+
       function statusBadgeClass(status) {
         if (status === 'Checked In') return 'badge badge-active';
         if (status === 'Pending') return 'badge badge-pending';
@@ -286,8 +570,196 @@
         return 'badge';
       }
 
-      function renderPass(visitor, isRefresh) {
+      // Signature Pad
+      function setupSignatureStyle() {
+        sigCtx.strokeStyle = '#0F172A';
+        sigCtx.lineWidth = 2.2;
+        sigCtx.lineCap = 'round';
+        sigCtx.lineJoin = 'round';
+      }
+
+      function clearSignaturePad() {
+        sigCtx.clearRect(0, 0, sigCanvas.width, sigCanvas.height);
+        hasSignature = false;
+        updateEquipCheckoutButtonState();
+      }
+
+      function getCanvasPoint(e) {
+        const rect = sigCanvas.getBoundingClientRect();
+        const scaleX = sigCanvas.width / (rect.width || 1);
+        const scaleY = sigCanvas.height / (rect.height || 1);
+        return {
+          x: (e.clientX - rect.left) * scaleX,
+          y: (e.clientY - rect.top) * scaleY
+        };
+      }
+
+      setupSignatureStyle();
+
+      sigCanvas.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        sigCanvas.setPointerCapture(e.pointerId);
+        setupSignatureStyle();
+        const pt = getCanvasPoint(e);
+        isDrawing = true;
+        sigCtx.beginPath();
+        sigCtx.moveTo(pt.x, pt.y);
+        sigCtx.lineTo(pt.x + 0.01, pt.y + 0.01);
+        sigCtx.stroke();
+        if (!hasSignature) {
+          hasSignature = true;
+          updateEquipCheckoutButtonState();
+        }
+      });
+
+      sigCanvas.addEventListener('pointermove', function (e) {
+        if (!isDrawing) return;
+        e.preventDefault();
+        const pt = getCanvasPoint(e);
+        sigCtx.lineTo(pt.x, pt.y);
+        sigCtx.stroke();
+      });
+
+      function endStroke(e) {
+        if (!isDrawing) return;
+        isDrawing = false;
+        try {
+          if (sigCanvas.hasPointerCapture(e.pointerId)) {
+            sigCanvas.releasePointerCapture(e.pointerId);
+          }
+        } catch (_) {}
+      }
+
+      sigCanvas.addEventListener('pointerup', endStroke);
+      sigCanvas.addEventListener('pointercancel', endStroke);
+
+      clearSigBtn.addEventListener('click', clearSignaturePad);
+
+      function updateEquipCheckoutButtonState() {
+        if (!activeScannedAsset) return;
+        if (activeScannedAsset.calibration_status === 'Expired') {
+          equipCheckoutBtn.disabled = true;
+          return;
+        }
+        if (activeScannedAsset.requires_compliance === 1) {
+          const allChecked = equipComplianceChecks.every(function (cb) { return cb.checked; });
+          equipCheckoutBtn.disabled = !(allChecked && hasSignature);
+        } else {
+          equipCheckoutBtn.disabled = false;
+        }
+      }
+
+      equipComplianceChecks.forEach(function (cb) {
+        cb.addEventListener('change', updateEquipCheckoutButtonState);
+      });
+
+      // Mode switching between Pass Details & Lab Equipment Scanner
+      function switchVisitorMode(mode) {
+        activeMode = mode;
+        const isPass = mode === 'pass';
+
+        modePassBtn.classList.toggle('active', isPass);
+        modePassBtn.setAttribute('aria-selected', isPass ? 'true' : 'false');
+        modeScannerBtn.classList.toggle('active', !isPass);
+        modeScannerBtn.setAttribute('aria-selected', !isPass ? 'true' : 'false');
+
+        passView.classList.toggle('hidden', !isPass);
+        scannerView.classList.toggle('hidden', isPass);
+
+        if (isPass) {
+          pageTitle.textContent = 'Digital Visitor Pass';
+          pageSubtitle.textContent = 'Show this pass at reception or switch to the lab equipment scanner.';
+          stopEquipCamera();
+        } else {
+          pageTitle.textContent = 'Lab Equipment Scanner';
+          pageSubtitle.textContent = 'Scan lab equipment QR codes to check items out or back in.';
+          if (!cameraActive && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            startEquipCamera();
+          }
+        }
+      }
+
+      modePassBtn.addEventListener('click', function () {
+        switchVisitorMode('pass');
+      });
+
+      modeScannerBtn.addEventListener('click', function () {
+        switchVisitorMode('scanner');
+      });
+
+      function renderSummaryFooter(visitor) {
+        const activeItems = Array.isArray(visitor.equipment_active) ? visitor.equipment_active : [];
+        const historyItems = Array.isArray(visitor.equipment_history) ? visitor.equipment_history : [];
+
+        summaryActiveCount.textContent = activeItems.length + ' Active';
+        summaryCheckinTime.textContent = formatTimestamp(visitor.check_in_time) || 'Not checked in yet';
+        summaryCheckoutTime.textContent = formatTimestamp(visitor.check_out_time) || 'Not checked out yet';
+
+        if (activeItems.length === 0) {
+          summaryActiveEquip.innerHTML = '<div class="equipment-empty-state">No lab equipment currently checked out.</div>';
+        } else {
+          summaryActiveEquip.innerHTML = activeItems
+            .map(function (item) {
+              const badgeHtml = item.overdue
+                ? '<span class="badge badge-danger">Overdue</span>'
+                : '<span class="badge badge-pending">In Use</span>';
+              const checkedOutStr = formatTimestamp(item.checked_out_at) || 'Just now';
+              const dueStr = formatTimestamp(item.due_time) || '-';
+              return (
+                '<div class="equipment-item-card">' +
+                  '<div class="equipment-item-info">' +
+                    '<div class="equipment-item-title">' +
+                      '<span>' + escapeHtml(item.name) + '</span>' +
+                      '<span class="badge mono">' + escapeHtml(item.id) + '</span>' +
+                      badgeHtml +
+                    '</div>' +
+                    '<div class="equipment-item-meta">' +
+                      'Destination: ' + escapeHtml(item.destination || '-') + '<br>' +
+                      '<span class="mono">Checked Out: ' + escapeHtml(checkedOutStr) + ' &middot; Due: ' + escapeHtml(dueStr) + '</span>' +
+                    '</div>' +
+                  '</div>' +
+                  '<button type="button" class="btn btn-primary btn-sm" data-checkin-asset-id="' + escapeHtml(item.id) + '">Check In</button>' +
+                '</div>'
+              );
+            })
+            .join('');
+        }
+
+        if (historyItems.length === 0) {
+          summaryHistoryWrap.classList.add('hidden');
+          summaryEquipHistory.innerHTML = '';
+        } else {
+          summaryHistoryWrap.classList.remove('hidden');
+          summaryEquipHistory.innerHTML = historyItems
+            .map(function (entry) {
+              const isReturned = Boolean(entry.check_in_time);
+              const badgeHtml = isReturned
+                ? '<span class="badge badge-active">Checked In</span>'
+                : '<span class="badge badge-pending">Checked Out</span>';
+              const outStr = formatTimestamp(entry.check_out_time) || '-';
+              const inStr = isReturned ? formatTimestamp(entry.check_in_time) : 'In use';
+              return (
+                '<div class="equipment-item-card">' +
+                  '<div class="equipment-item-info">' +
+                    '<div class="equipment-item-title">' +
+                      '<span>' + escapeHtml(entry.asset_name) + '</span>' +
+                      '<span class="badge mono">' + escapeHtml(entry.asset_id) + '</span>' +
+                      badgeHtml +
+                    '</div>' +
+                    '<div class="equipment-item-meta mono">' +
+                      'Out: ' + escapeHtml(outStr) + ' &middot; In: ' + escapeHtml(inStr) +
+                    '</div>' +
+                  '</div>' +
+                '</div>'
+              );
+            })
+            .join('');
+        }
+      }
+
+      function renderVisitorPortal(visitor, isRefresh) {
         clearError();
+        activeVisitor = visitor;
         const payload = 'VISITOR:' + visitor.id;
 
         document.getElementById('pass-id').textContent = visitor.id;
@@ -360,9 +832,266 @@
           qrImg.src = '/api/qr?text=' + encodeURIComponent(payload);
         }
 
+        renderSummaryFooter(visitor);
+
         formCard.classList.add('hidden');
-        passCard.classList.remove('hidden');
+        visitorPortal.classList.remove('hidden');
+        if (!isRefresh) {
+          switchVisitorMode('pass');
+        }
       }
+
+      function renderScannedEquipment(asset) {
+        activeScannedAsset = asset;
+        const calStatus = asset.calibration_status || 'Valid';
+        const isExpired = calStatus === 'Expired';
+
+        document.getElementById('equip-name').textContent = asset.name;
+        document.getElementById('equip-id').textContent = asset.id;
+        document.getElementById('equip-category').textContent = asset.category;
+        document.getElementById('equip-compliance').textContent =
+          asset.requires_compliance === 1 ? 'Mandatory 3-Point + Signature' : 'Standard';
+        document.getElementById('equip-holder').textContent = asset.current_holder || '-';
+        document.getElementById('equip-destination').textContent = asset.destination || '-';
+
+        document.getElementById('equip-calibration').innerHTML = isExpired
+          ? '<span class="badge badge-danger">Expired</span>'
+          : '<span class="badge badge-active">Valid</span>';
+
+        const badge = document.getElementById('equip-status-badge');
+        if (asset.status === 'Available') {
+          badge.textContent = 'Available';
+          badge.className = 'badge badge-active';
+        } else if (asset.overdue) {
+          badge.textContent = asset.status + ' (Overdue)';
+          badge.className = 'badge badge-danger';
+        } else {
+          badge.textContent = asset.status;
+          badge.className = 'badge badge-pending';
+        }
+
+        equipLockoutBanner.classList.toggle('hidden', !isExpired);
+        equipVisitorBlockedBanner.classList.add('hidden');
+        equipCheckoutForm.classList.add('hidden');
+        equipCheckinBox.classList.add('hidden');
+        equipOtherHolderBanner.classList.add('hidden');
+
+        const visitorBlocked =
+          !activeVisitor ||
+          activeVisitor.status === 'Revoked' ||
+          activeVisitor.status === 'Watchlist Blocked' ||
+          activeVisitor.status === 'Checked Out';
+
+        if (asset.status === 'Available') {
+          if (visitorBlocked) {
+            equipVisitorBlockedBanner.textContent =
+              'Equipment checkout is disabled while visitor pass status is ' + (activeVisitor ? activeVisitor.status : 'Unavailable') + '.';
+            equipVisitorBlockedBanner.classList.remove('hidden');
+          } else if (!isExpired) {
+            equipCheckoutForm.reset();
+            equipDestInput.value = activeVisitor.purpose || '';
+            equipHoursInput.value = '8';
+            equipComplianceChecks.forEach(function (cb) { cb.checked = false; });
+            clearSignaturePad();
+            equipComplianceBox.classList.toggle('hidden', asset.requires_compliance !== 1);
+            equipCheckoutForm.classList.remove('hidden');
+            updateEquipCheckoutButtonState();
+          }
+        } else if (asset.used_by_this_visitor) {
+          document.getElementById('equip-checkedout-at').textContent =
+            formatTimestamp(asset.checked_out_at) || 'Active';
+          document.getElementById('equip-due-at').textContent =
+            formatTimestamp(asset.due_time) || '-';
+          equipCheckinBox.classList.remove('hidden');
+        } else {
+          equipOtherHolderBanner.textContent =
+            'Currently in use by ' + (asset.current_holder || 'another user') +
+            (asset.destination ? ' at ' + asset.destination : '') + '.';
+          equipOtherHolderBanner.classList.remove('hidden');
+        }
+
+        scannedEquipCard.classList.remove('hidden');
+      }
+
+      async function handleEquipScanCode(rawCode) {
+        const code = String(rawCode || '').trim();
+        if (!code || !activeVisitor) return;
+
+        clearEquipBanner();
+        try {
+          const res = await fetch('/api/equipment/scan', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code, visitor_id: activeVisitor.id })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            scannedEquipCard.classList.add('hidden');
+            activeScannedAsset = null;
+            showEquipBanner('danger', data.error || 'Equipment scan failed.');
+            return;
+          }
+
+          if (data.asset.calibration_status === 'Expired') {
+            showEquipBanner('danger', 'COMPLIANCE LOCKOUT: Calibration Expired — Maintenance Required');
+          } else if (data.asset.status === 'Available') {
+            showEquipBanner('info', 'Scanned ' + data.asset.name + ' (' + data.asset.id + ') — Ready to Check Out.');
+          } else if (data.asset.used_by_this_visitor) {
+            showEquipBanner('info', 'Scanned ' + data.asset.name + ' (' + data.asset.id + ') — Currently Checked Out by You.');
+          } else {
+            showEquipBanner('info', 'Scanned ' + data.asset.name + ' (' + data.asset.id + ') — Currently Checked Out.');
+          }
+          renderScannedEquipment(data.asset);
+        } catch (err) {
+          showEquipBanner('danger', 'Network error: ' + err.message);
+        }
+      }
+
+      equipManualForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        handleEquipScanCode(equipManualInput.value);
+      });
+
+      equipCheckoutForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (!activeScannedAsset || !activeVisitor) return;
+
+        equipCheckoutBtn.disabled = true;
+        const compliancePayload = activeScannedAsset.requires_compliance === 1
+          ? {
+              ppe_verified: document.getElementById('equip-chk-ppe').checked,
+              equipment_inspected: document.getElementById('equip-chk-inspected').checked,
+              supervisor_authorized: document.getElementById('equip-chk-supervisor').checked,
+              signature: sigCanvas.toDataURL('image/png')
+            }
+          : {};
+
+        try {
+          const res = await fetch('/api/assets/' + encodeURIComponent(activeScannedAsset.id) + '/checkout', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              visitor_id: activeVisitor.id,
+              holder: activeVisitor.name,
+              destination: equipDestInput.value.trim(),
+              due_hours: Number(equipHoursInput.value || 8),
+              compliance: compliancePayload
+            })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showEquipBanner('danger', data.error || 'Equipment checkout failed.');
+            updateEquipCheckoutButtonState();
+            return;
+          }
+
+          showEquipBanner('success', data.message);
+          renderScannedEquipment(data.asset);
+          await refreshVisitorStatus();
+        } catch (err) {
+          showEquipBanner('danger', 'Network error: ' + err.message);
+          updateEquipCheckoutButtonState();
+        }
+      });
+
+      async function performEquipmentCheckin(assetId) {
+        if (!assetId || !activeVisitor) return;
+        try {
+          const res = await fetch('/api/assets/' + encodeURIComponent(assetId) + '/return', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ visitor_id: activeVisitor.id })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            const msg = data.error || 'Equipment check-in failed.';
+            if (activeMode === 'pass') showError(msg);
+            else showEquipBanner('danger', msg);
+            return;
+          }
+
+          clearError();
+          showEquipBanner('success', data.message);
+          if (activeScannedAsset && activeScannedAsset.id === data.asset.id) {
+            renderScannedEquipment(data.asset);
+          }
+          await refreshVisitorStatus();
+        } catch (err) {
+          const msg = 'Network error: ' + err.message;
+          if (activeMode === 'pass') showError(msg);
+          else showEquipBanner('danger', msg);
+        }
+      }
+
+      equipCheckinBtn.addEventListener('click', async function () {
+        if (!activeScannedAsset) return;
+        equipCheckinBtn.disabled = true;
+        await performEquipmentCheckin(activeScannedAsset.id);
+        equipCheckinBtn.disabled = false;
+      });
+
+      summaryActiveEquip.addEventListener('click', async function (e) {
+        const btn = e.target.closest('[data-checkin-asset-id]');
+        if (!btn) return;
+        const assetId = btn.getAttribute('data-checkin-asset-id');
+        btn.disabled = true;
+        await performEquipmentCheckin(assetId);
+      });
+
+      async function startEquipCamera() {
+        if (typeof Html5Qrcode === 'undefined') {
+          equipCameraStatus.textContent = 'Camera library unavailable; use Manual Equipment ID below.';
+          return;
+        }
+        try {
+          visitQrReaderEl.textContent = '';
+          html5Qr = new Html5Qrcode('visit-qr-reader');
+          await html5Qr.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: { width: 220, height: 220 } },
+            function (decodedText) {
+              const now = Date.now();
+              if (decodedText === lastScannedCode && now - lastScanAt < 2500) {
+                return;
+              }
+              lastScannedCode = decodedText;
+              lastScanAt = now;
+              equipManualInput.value = decodedText;
+              handleEquipScanCode(decodedText);
+            },
+            function () {}
+          );
+          cameraActive = true;
+          equipCameraToggleBtn.textContent = 'Stop Camera';
+          equipCameraStatus.textContent = 'Camera active. Point at a lab equipment QR code.';
+        } catch (err) {
+          cameraActive = false;
+          equipCameraToggleBtn.textContent = 'Start Camera';
+          visitQrReaderEl.textContent = 'Camera unavailable (' + (err && err.message ? err.message : 'permission or HTTPS required') + '). Use Manual Equipment ID below.';
+          equipCameraStatus.textContent = 'Fallback mode: Manual Equipment ID active.';
+        }
+      }
+
+      async function stopEquipCamera() {
+        if (html5Qr && cameraActive) {
+          try {
+            await html5Qr.stop();
+            html5Qr.clear();
+          } catch (_) {}
+        }
+        cameraActive = false;
+        equipCameraToggleBtn.textContent = 'Start Camera';
+        visitQrReaderEl.textContent = 'Camera standby. Tap Start Camera or enter Equipment ID below.';
+        equipCameraStatus.textContent = 'Ready to scan lab equipment QR';
+      }
+
+      equipCameraToggleBtn.addEventListener('click', function () {
+        if (cameraActive) {
+          stopEquipCamera();
+        } else {
+          startEquipCamera();
+        }
+      });
 
       form.addEventListener('submit', async function (e) {
         e.preventDefault();
@@ -389,7 +1118,7 @@
             throw new Error(data.error || 'Failed to register visitor.');
           }
           sessionStorage.setItem('gateflow_visitor_id', data.id);
-          renderPass(data);
+          renderVisitorPortal(data);
         } catch (err) {
           showError(err.message);
         } finally {
@@ -401,16 +1130,25 @@
       newPassBtn.addEventListener('click', function () {
         stopLiveClock();
         stopStatusPolling();
-        activeVisitorId = null;
+        stopEquipCamera();
+        activeVisitor = null;
+        activeScannedAsset = null;
+        lastScannedCode = '';
+        lastScanAt = 0;
+        scannedEquipCard.classList.add('hidden');
+        clearEquipBanner();
+        equipManualInput.value = '';
         sessionStorage.removeItem('gateflow_visitor_id');
         form.reset();
         resetPhotoCapture();
-        passCard.classList.add('hidden');
+        visitorPortal.classList.add('hidden');
         formCard.classList.remove('hidden');
+        pageTitle.textContent = 'Visitor Registration';
+        pageSubtitle.textContent = 'Complete your details to generate a facility access pass.';
         clearError();
       });
 
-      // Restore pass if user refreshes the page
+      // Restore pass if user refreshes the page or opens ?id=VIS-...
       const savedId = new URLSearchParams(window.location.search).get('id') || sessionStorage.getItem('gateflow_visitor_id');
       if (savedId) {
         fetch('/api/visitors/' + encodeURIComponent(savedId))
@@ -419,7 +1157,8 @@
             return res.json();
           })
           .then(function (visitor) {
-            renderPass(visitor);
+            sessionStorage.setItem('gateflow_visitor_id', visitor.id);
+            renderVisitorPortal(visitor);
           })
           .catch(function () {
             sessionStorage.removeItem('gateflow_visitor_id');
